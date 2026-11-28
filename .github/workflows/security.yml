@@ -28,11 +28,12 @@ permissions:
 
 env:
   CARGO_AUDIT_VERSION: "0.22.1"
-  CARGO_CYCLONEDX_VERSION: "0.5.9"
+  CARGO_CYCLONEDX_VERSION: "0.5.10"
+  CARGO_DENY_VERSION: "0.20.2"
   CARGO_GEIGER_VERSION: "0.14.0"
   CARGO_MACHETE_VERSION: "0.9.1"
   CARGO_VET_VERSION: "0.10.3"
-  SBOMQS_VERSION: "v2.0.5"
+  SBOMQS_VERSION: "v2.1.4"
   SBOM_QUALITY_THRESHOLD: "8.3"
 
 jobs:
@@ -114,9 +115,11 @@ jobs:
         with:
           rust-version: stable
           components: rustfmt
-          cache-key: cargo-security-sbom-${{ runner.os }}-${{ runner.arch }}-stable-${{ env.CARGO_CYCLONEDX_VERSION }}-${{ hashFiles('**/Cargo.lock') }}
+          cache-key: cargo-security-sbom-${{ runner.os }}-${{ runner.arch }}-stable-${{ env.CARGO_CYCLONEDX_VERSION }}-${{ env.CARGO_DENY_VERSION }}-${{ hashFiles('**/Cargo.lock') }}
       - name: Install cargo-cyclonedx
         run: cargo install cargo-cyclonedx@${{ env.CARGO_CYCLONEDX_VERSION }} --locked
+      - name: Install cargo-deny
+        run: cargo install cargo-deny@${{ env.CARGO_DENY_VERSION }} --locked
 
       - name: Test SBOM and release policy helpers
         run: >-
@@ -131,16 +134,19 @@ jobs:
       - name: Generate CycloneDX SBOMs
         run: >-
           cargo cyclonedx --format json --all --all-features --target all
-          --spec-version 1.5
+          --spec-version 1.6
 
       - name: Collect and post-process SBOMs
         shell: bash
         run: |
           mkdir -p sbom-artifacts
           find crates -name '*.cdx.json' -exec cp {} sbom-artifacts/ \;
+          cargo deny --config deny.toml --locked check licenses
           python3 scripts/sbom_postprocess.py \
             --cargo-toml Cargo.toml \
             --declare-dependency-complete \
+            --conclude-allowed-cargo-licenses \
+            --deny-policy deny.toml \
             sbom-artifacts/*.cdx.json
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0

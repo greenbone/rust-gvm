@@ -61,7 +61,7 @@ reproducible evidence.
 # ✅ Correct - pinned versions
 - run: cargo install cargo-audit@0.22.1 --locked
 
-- run: go install github.com/interlynk-io/sbomqs@v2.0.5
+- run: go install github.com/interlynk-io/sbomqs/v2@v2.1.4
 
 - run: cargo install cross --git https://github.com/cross-rs/cross --rev 88f49ff79e777bef6d3564531636ee4d3cc2f8d2 --locked
 
@@ -70,10 +70,12 @@ reproducible evidence.
 - run: go install github.com/example/tool@latest
 ```
 
-Current release tooling pins `cargo-cyclonedx` 0.5.9, `sbomqs` 2.0.5, and
-`cross` to an immutable Git revision. CI pins `cargo-deny` 0.20.2 and
+Current release tooling pins `cargo-cyclonedx` 0.5.10, `cargo-deny` 0.20.2,
+`sbomqs` 2.1.4, and `cross` to an immutable Git revision. CI pins
+`cargo-deny` 0.20.2 and
 `cargo-llvm-cov` 0.9.1. Security pins `cargo-audit` 0.22.1, `cargo-machete`
-0.9.1, `cargo-vet` 0.10.3, `cargo-cyclonedx` 0.5.9, and `cargo-geiger` 0.14.0.
+0.9.1, `cargo-vet` 0.10.3, `cargo-cyclonedx` 0.5.10, `cargo-deny` 0.20.2,
+and `cargo-geiger` 0.14.0.
 All direct Cargo registry installs use an exact version plus `--locked`;
 Git-based Cargo installs use an immutable commit and the reviewed upstream
 lockfile. The policy test checks the complete install allowlist, so a new
@@ -137,14 +139,25 @@ can succeed.
 
 ## SBOM Generation
 
-Every tagged release includes CycloneDX 1.5 JSON and XML SBOMs:
+Every tagged release includes CycloneDX 1.6 JSON and XML SBOMs:
 
-- generated with the same exact, locked `cargo-cyclonedx` version enforced by
-  the Security workflow;
-- JSON metadata post-processed and quality-scored with `sbomqs` (minimum
-  8.3/10); and
+- generated with the same exact, locked `cargo-cyclonedx` 0.5.10 version
+  enforced by the Security workflow;
+- checked with pinned `cargo-deny` 0.20.2 immediately before the same job opts
+  in to allowlist-gated Cargo license conclusions;
+- JSON metadata post-processed with exact crates.io distribution references and
+  quality-scored with pinned `sbomqs` 2.1.4 (minimum 8.3/10); and
 - packaged as `rust-gvm-sbom.tar.gz` with a checksum, quality report, and build
   provenance.
+
+The conclusion transform is deliberately narrow. A sole expression that is one
+simple SPDX identifier in `deny.toml` becomes two license objects with that same
+identifier, one declared and one concluded. It never merely relabels the
+declaration. Composite expressions, `LicenseRef` values, malformed entries,
+non-Cargo components, identifiers outside the allowlist, and existing
+conclusions remain untouched. Distribution references are likewise limited to
+exact `pkg:cargo/name@version` PURLs; file/download qualifiers are excluded and
+URL path segments are encoded. Both transforms are idempotent.
 
 ## Scheduled Security Scans
 
@@ -163,6 +176,8 @@ Every tagged release includes CycloneDX 1.5 JSON and XML SBOMs:
 - [ ] Extend Harden-Runner coverage to the remaining networked jobs
 - [ ] Switch Harden-Runner to `block` mode after baseline
 - [ ] Define an isolation policy before introducing self-hosted runners
+- [ ] Define deeper attestation-policy verification beyond the existing
+  release-wide `gh attestation verify` checks
 
 ## References
 
