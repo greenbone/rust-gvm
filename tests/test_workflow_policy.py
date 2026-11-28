@@ -58,7 +58,14 @@ CARGO_TOOL_CONTRACTS = (
         "sbom-quality",
         "cargo-cyclonedx",
         "CARGO_CYCLONEDX_VERSION",
-        "0.5.9",
+        "0.5.10",
+    ),
+    (
+        "security.yml",
+        "sbom-quality",
+        "cargo-deny",
+        "CARGO_DENY_VERSION",
+        "0.20.2",
     ),
     (
         "security.yml",
@@ -79,7 +86,14 @@ CARGO_TOOL_CONTRACTS = (
         "sbom",
         "cargo-cyclonedx",
         "CARGO_CYCLONEDX_VERSION",
-        "0.5.9",
+        "0.5.10",
+    ),
+    (
+        "release.yml",
+        "sbom",
+        "cargo-deny",
+        "CARGO_DENY_VERSION",
+        "0.20.2",
     ),
 )
 
@@ -382,7 +396,7 @@ class WorkflowPolicyTests(unittest.TestCase):
         release_cyclonedx = workflow_env_version(
             release, "CARGO_CYCLONEDX_VERSION"
         )
-        self.assertEqual(security_cyclonedx, "0.5.9")
+        self.assertEqual(security_cyclonedx, "0.5.10")
         self.assertEqual(release_cyclonedx, security_cyclonedx)
         self.assertEqual(
             security.count(
@@ -396,6 +410,26 @@ class WorkflowPolicyTests(unittest.TestCase):
             ),
             1,
         )
+
+    def test_sbom_toolchain_upgrade_and_license_conclusion_are_atomic(self) -> None:
+        expected_spec_counts = {"security.yml": 1, "release.yml": 2}
+        for name, expected_spec_count in expected_spec_counts.items():
+            with self.subTest(workflow=name):
+                source = workflow(name)
+                job = "sbom-quality" if name == "security.yml" else "sbom"
+                sbom = job_block(source, job)
+                self.assertIn('CARGO_CYCLONEDX_VERSION: "0.5.10"', source)
+                self.assertIn('CARGO_DENY_VERSION: "0.20.2"', source)
+                self.assertIn('SBOMQS_VERSION: "v2.1.4"', source)
+                self.assertIn('SBOM_QUALITY_THRESHOLD: "8.3"', source)
+                self.assertEqual(sbom.count("--spec-version 1.6"), expected_spec_count)
+                self.assertIn(
+                    "cargo deny --config deny.toml --locked check licenses\n"
+                    "          python3 scripts/sbom_postprocess.py",
+                    sbom,
+                )
+                self.assertIn("--conclude-allowed-cargo-licenses", sbom)
+                self.assertIn("--deny-policy deny.toml", sbom)
 
     def test_release_write_jobs_require_protected_main_qualification(self) -> None:
         source = workflow("release.yml")

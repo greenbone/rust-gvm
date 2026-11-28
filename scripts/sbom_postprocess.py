@@ -10,13 +10,22 @@ import re
 import sys
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, AbstractSet
+from urllib.parse import quote, unquote
 
 
 CC0_LICENSE = {"license": {"id": "CC0-1.0"}}
 BUILD_LIFECYCLE = {"phase": "build"}
 WORKSPACE_SUPPLIER_FALLBACK = "greenbone"
 REGISTRY_SUPPLIER = "crates.io"
+CRATES_IO_DOWNLOAD_BASE = "https://crates.io/api/v1/crates"
+CARGO_PURL = re.compile(
+    r"^pkg:cargo/[^@/?#]+@[^/?#]+(?:\?[^#]+)?(?:#.+)?$"
+)
+EXACT_CARGO_PURL = re.compile(
+    r"^pkg:cargo/(?P<name>[^@/?#]+)@(?P<version>[^/?#]+)$"
+)
+SIMPLE_SPDX_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]*\+?$")
 
 
 def load_workspace_supplier(cargo_toml_path: Path) -> str:
@@ -36,11 +45,30 @@ def normalize_spec_version(value: Any) -> str:
     try:
         major, minor = [int(part) for part in str(value).split(".")[:2]]
     except (TypeError, ValueError):
-        return "1.5"
+        return "1.6"
 
-    if (major, minor) < (1, 5):
-        return "1.5"
+    if (major, minor) < (1, 6):
+        return "1.6"
     return f"{major}.{minor}"
+
+
+def load_allowed_spdx_identifiers(deny_policy_path: Path) -> frozenset[str]:
+    try:
+        policy = tomllib.loads(deny_policy_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        raise ValueError(f"cannot load deny policy {deny_policy_path}: {error}") from error
+
+    licenses = policy.get("licenses")
+    allowed = licenses.get("allow") if isinstance(licenses, dict) else None
+    if (
+        not isinstance(allowed, list)
+        or not allowed
+        or any(not isinstance(identifier, str) or not identifier for identifier in allowed)
+    ):
+        raise ValueError(
+            f"deny policy {deny_policy_path} must define a non-empty [licenses].allow list"
+        )
+    return frozenset(allowed)
 
 
 def ensure_metadata_license(metadata: dict[str, Any]) -> None:
@@ -140,6 +168,76 @@ def iter_components(document: dict[str, Any]) -> list[dict[str, Any]]:
     return components
 
 
+def cargo_download_url(purl: Any) -> str | None:
+    if not isinstance(purl, str):
+        return None
+    match = EXACT_CARGO_PURL.fullmatch(purl)
+    if match is None:
+        return None
+    name = quote(unquote(match.group("name")), safe="")
+    version = quote(unquote(match.group("version")), safe="")
+    return f"{CRATES_IO_DOWNLOAD_BASE}/{name}/{version}/download"
+
+
+def ensure_cargo_distribution_reference(component: dict[str, Any]) -> None:
+    url = cargo_download_url(component.get("purl"))
+    if url is None:
+        return
+
+    references = component.get("externalReferences")
+    if references is None:
+        references = []
+        component["externalReferences"] = references
+    elif not isinstance(references, list):
+        return
+    if any(
+        isinstance(reference, dict)
+        and reference.get("type") == "distribution"
+        and reference.get("url") == url
+        for reference in references
+    ):
+        return
+    references.append({"type": "distribution", "url": url})
+
+
+def conclude_allowed_cargo_license(
+    component: dict[str, Any], allowed_spdx_identifiers: AbstractSet[str]
+) -> None:
+    purl = component.get("purl")
+    if not isinstance(purl, str) or CARGO_PURL.fullmatch(purl) is None:
+        return
+
+    licenses = component.get("licenses")
+    if not isinstance(licenses, list) or len(licenses) != 1:
+        return
+    entry = licenses[0]
+    if not isinstance(entry, dict) or set(entry) != {"expression"}:
+        return
+    identifier = entry.get("expression")
+    if (
+        not isinstance(identifier, str)
+        or identifier not in allowed_spdx_identifiers
+        or SIMPLE_SPDX_IDENTIFIER.fullmatch(identifier) is None
+        or identifier.startswith(("LicenseRef-", "DocumentRef-"))
+    ):
+        return
+
+    component["licenses"] = [
+        {
+            "license": {
+                "id": identifier,
+                "acknowledgement": "declared",
+            }
+        },
+        {
+            "license": {
+                "id": identifier,
+                "acknowledgement": "concluded",
+            }
+        },
+    ]
+
+
 def ensure_first_party_metadata(
     component: dict[str, Any],
     repository_url: str,
@@ -209,7 +307,14 @@ def transform_sbom(
     workspace_supplier: str,
     *,
     declare_dependency_complete: bool = False,
+    conclude_allowed_cargo_licenses: bool = False,
+    allowed_spdx_identifiers: AbstractSet[str] | None = None,
 ) -> dict[str, Any]:
+    if conclude_allowed_cargo_licenses and allowed_spdx_identifiers is None:
+        raise ValueError(
+            "concluding Cargo licenses requires identifiers from [licenses].allow"
+        )
+
     document["specVersion"] = normalize_spec_version(document.get("specVersion"))
 
     metadata = document.setdefault("metadata", {})
@@ -239,6 +344,9 @@ def transform_sbom(
         if supplier is not None:
             component["supplier"] = supplier
         ensure_first_party_metadata(component, repository_url, workspace_licenses)
+        ensure_cargo_distribution_reference(component)
+        if conclude_allowed_cargo_licenses:
+            conclude_allowed_cargo_license(component, allowed_spdx_identifiers or ())
 
     if declare_dependency_complete:
         ensure_dependency_completeness(document)
@@ -251,12 +359,16 @@ def process_file(
     workspace_supplier: str,
     *,
     declare_dependency_complete: bool = False,
+    conclude_allowed_cargo_licenses: bool = False,
+    allowed_spdx_identifiers: AbstractSet[str] | None = None,
 ) -> None:
     document = json.loads(path.read_text())
     transformed = transform_sbom(
         document,
         workspace_supplier,
         declare_dependency_complete=declare_dependency_complete,
+        conclude_allowed_cargo_licenses=conclude_allowed_cargo_licenses,
+        allowed_spdx_identifiers=allowed_spdx_identifiers,
     )
     path.write_text(json.dumps(transformed, indent=2) + "\n")
 
@@ -278,17 +390,40 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             "generated from the complete cargo-cyclonedx dependency graph"
         ),
     )
-    return parser.parse_args(argv)
+    parser.add_argument(
+        "--conclude-allowed-cargo-licenses",
+        action="store_true",
+        help=(
+            "represent a sole allowed Cargo SPDX identifier as equivalent declared "
+            "and concluded license objects"
+        ),
+    )
+    parser.add_argument(
+        "--deny-policy",
+        type=Path,
+        help="deny.toml policy whose [licenses].allow list gates license conclusions",
+    )
+    args = parser.parse_args(argv)
+    if args.conclude_allowed_cargo_licenses and args.deny_policy is None:
+        parser.error("--conclude-allowed-cargo-licenses requires --deny-policy")
+    return args
 
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     workspace_supplier = load_workspace_supplier(args.cargo_toml)
+    allowed_spdx_identifiers = (
+        load_allowed_spdx_identifiers(args.deny_policy)
+        if args.conclude_allowed_cargo_licenses
+        else None
+    )
     for sbom_path in args.sbom:
         process_file(
             sbom_path,
             workspace_supplier,
             declare_dependency_complete=args.declare_dependency_complete,
+            conclude_allowed_cargo_licenses=args.conclude_allowed_cargo_licenses,
+            allowed_spdx_identifiers=allowed_spdx_identifiers,
         )
     return 0
 

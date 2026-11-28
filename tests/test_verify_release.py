@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,15 +8,34 @@ from scripts.verify_release import (
     expected_assets,
     platform_digests,
     release_asset_names,
+    verify_json_sbom,
     verify_xml_sbom,
 )
 
 
 class ReleaseVerificationTests(unittest.TestCase):
+    def test_json_sbom_requires_cyclonedx_1_6(self) -> None:
+        document = {
+            "specVersion": "1.6",
+            "metadata": {
+                "supplier": {"name": "greenbone"},
+                "component": {"version": "0.7.0"},
+            },
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "valid.cdx.json"
+            path.write_text(json.dumps(document), encoding="utf-8")
+            verify_json_sbom(path, "0.7.0", "greenbone")
+
+            document["specVersion"] = "1.5"
+            path.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(VerificationError, "not CycloneDX 1.6"):
+                verify_json_sbom(path, "0.7.0", "greenbone")
+
     def test_xml_sbom_rejects_entity_declarations(self) -> None:
         malicious = """\
 <!DOCTYPE bom [<!ENTITY payload "untrusted">]>
-<bom xmlns="http://cyclonedx.org/schema/bom/1.5" specVersion="1.5">
+<bom xmlns="http://cyclonedx.org/schema/bom/1.6" specVersion="1.6">
   <metadata><component><version>&payload;</version></component></metadata>
 </bom>
 """
@@ -27,7 +47,7 @@ class ReleaseVerificationTests(unittest.TestCase):
 
     def test_xml_sbom_accepts_expected_cyclonedx_metadata(self) -> None:
         valid = """\
-<bom xmlns="http://cyclonedx.org/schema/bom/1.5" serialNumber="urn:uuid:test" version="1">
+<bom xmlns="http://cyclonedx.org/schema/bom/1.6" serialNumber="urn:uuid:test" version="1">
   <metadata><component><version>0.7.0</version></component></metadata>
 </bom>
 """
@@ -38,19 +58,19 @@ class ReleaseVerificationTests(unittest.TestCase):
 
     def test_xml_sbom_rejects_wrong_namespace(self) -> None:
         invalid = """\
-<bom xmlns="http://cyclonedx.org/schema/bom/1.6">
+<bom xmlns="http://cyclonedx.org/schema/bom/1.5">
   <metadata><component><version>0.7.0</version></component></metadata>
 </bom>
 """
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "invalid.cdx.xml"
             path.write_text(invalid, encoding="utf-8")
-            with self.assertRaisesRegex(VerificationError, "not CycloneDX 1.5"):
+            with self.assertRaisesRegex(VerificationError, "not CycloneDX 1.6"):
                 verify_xml_sbom(path, "0.7.0")
 
     def test_xml_sbom_rejects_conflicting_version_attribute(self) -> None:
         invalid = """\
-<bom xmlns="http://cyclonedx.org/schema/bom/1.5" specVersion="1.6">
+<bom xmlns="http://cyclonedx.org/schema/bom/1.6" specVersion="1.5">
   <metadata><component><version>0.7.0</version></component></metadata>
 </bom>
 """

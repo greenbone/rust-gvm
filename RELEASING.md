@@ -63,7 +63,7 @@ Each release includes:
 - **Docker image**:
   `ghcr.io/greenbone/gvm-mock-server:v<version>` as a Linux amd64/arm64
   image index; neither `latest` nor an unprefixed version tag is published
-- **SBOM**: `rust-gvm-sbom.tar.gz` containing CycloneDX 1.5 JSON and XML for
+- **SBOM**: `rust-gvm-sbom.tar.gz` containing CycloneDX 1.6 JSON and XML for
   all five workspace crates, its SHA-256 file, and a separate
   `sbomqs-results.json` quality report
 - **Attestations**: Sigstore build provenance for each binary archive, the SBOM
@@ -83,3 +83,12 @@ checksum or embedded-version mismatches, incomplete SBOMs, a JSON quality score
 below 8.3, missing archive/container provenance, incorrect container platforms
 or labels, a wrong runtime build version, and release notes that omit the exact
 tagged migration-guide URL.
+
+SBOM generation is pinned to `cargo-cyclonedx` 0.5.10 and `sbomqs` 2.1.4. The
+same SBOM job runs pinned `cargo-deny` 0.20.2 against `deny.toml` immediately
+before the postprocessor opts in to license conclusions. Only sole, simple
+allowed Cargo SPDX identifiers are represented as matching declared and
+concluded license objects. Exact registry Cargo PURLs also receive URL-encoded
+crates.io distribution references; local/download-qualified PURLs do not.
+Attestation generation and the existing release-wide `gh attestation` checks
+are unchanged; deeper attestation-policy verification is deferred.
