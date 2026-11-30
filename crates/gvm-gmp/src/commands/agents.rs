@@ -74,6 +74,14 @@ pub struct AgentHeartbeatConfig {
     pub miss_until_inactive: Option<u32>,
 }
 
+/// File-search section of an agent configuration.
+#[derive(Debug, Clone, Default)]
+pub struct AgentFileSearchConfig {
+    /// Paths to exclude, preserved verbatim except for XML escaping.
+    /// `None` omits the list; `Some(vec![])` explicitly clears exclusions.
+    pub excluded_paths: Option<Vec<String>>,
+}
+
 /// Reusable agent configuration payload shared by agent update requests.
 #[derive(Debug, Clone, Default)]
 pub struct AgentConfigOpts {
@@ -83,6 +91,9 @@ pub struct AgentConfigOpts {
     pub agent_script_executor: Option<AgentScriptExecutorConfig>,
     /// Heartbeat configuration.
     pub heartbeat: Option<AgentHeartbeatConfig>,
+    /// File-search configuration. `None` omits the section; a default value
+    /// emits an empty section without an exclusions list.
+    pub file_search: Option<AgentFileSearchConfig>,
 }
 
 /// Semantic request for listing agents.
@@ -475,6 +486,16 @@ fn add_agent_config(parent: &mut XmlElement, opts: &AgentConfigOpts) {
     if let Some(heartbeat) = opts.heartbeat.as_ref() {
         add_heartbeat_config(parent.add_child("heartbeat"), heartbeat);
     }
+    if let Some(file_search) = opts.file_search.as_ref() {
+        let section = parent.add_child("file_search");
+        if let Some(paths) = file_search.excluded_paths.as_ref() {
+            let excluded_paths = section.add_child("excluded_paths");
+            excluded_paths.set_attribute("is_list", "1");
+            for path in paths {
+                excluded_paths.add_child_with_text("item", path);
+            }
+        }
+    }
 }
 
 fn add_agent_control_config(parent: &mut XmlElement, opts: &AgentControlConfig) {
@@ -566,6 +587,7 @@ mod tests {
                 interval_in_seconds: Some(60),
                 miss_until_inactive: Some(3),
             }),
+            file_search: None,
         }
     }
 

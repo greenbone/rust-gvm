@@ -86,3 +86,29 @@
 - Reject empty/self-closing/whitespace-only successful token payloads in the owning GMP parser with redacted InvalidValue; preserve existing decoding and opaque nonempty values.
 - Six GMP token tests and four all-feature typed-client token tests passed; strict workspace/all-target/all-feature Clippy and fmt check passed.
 - Based on fa990ad (PR #872 protected-filter accepted tip); incremental PR targets b02/protected-report-filter to retain that helper without duplicating its diff. No merge authorized or performed.
+
+# Worklog: rust-gvm #890
+
+- Created isolated worktree from origin/main at 43fa1c9; original checkout untouched.
+- Verified authenticated GitHub identity hive-bumblebee and read issue/project guidance.
+- Added optional file-search write configuration to the existing shared encoder; read-back explicitly deferred.
+- Verification and PR publication pending.
+
+- Initial focused test blocked by default rustc 1.85.1 (project requires 1.89+); checking installed toolchains.
+- Reused installed workspace GNU toolchain (Rust 1.100.1) via explicit RUSTUP_TOOLCHAIN; no host/toolchain changes.
+- Focused exact-wire matrix passed for both commands; default workspace suite passed, including typed-client regressions.
+- All-feature tests and strict Clippy running. Documentation explicitly records omitted section/list versus clear and defers read-back.
+- Strict all-target/all-feature Clippy passed. First all-feature run hit an environment-only TLS CLI failure: no external `kill` executable. Retrying with a temporary PATH adapter calling the shell builtin, without source changes.
+- Python integration initially lacked python-gvm; installed repository hash-locked requirements into an isolated temporary venv and reran.
+- Final verification passed: default workspace 1,114 tests; all-feature workspace 1,752 tests (one existing ignored doctest in each), strict Clippy, formatting, diff whitespace checks, and 28 Python integration PASS checks (Unix/TLS/mTLS).
+- Final scope: shared write model/encoder, client config re-export, exact-wire test matrix, public examples/deferred-read-back documentation, and this worklog. Preparing issue-linked PR without merging.
+
+## PR #891 security follow-up: RUSTSEC-2026-0620
+- User requested a separate minimal dependency fix commit on the existing PR, without security bypasses or merging.
+- Advisory requires curve25519-dalek >=5.1.0. Targeted update from 5.0.0 to 5.1.0; no manifest constraint changes.
+- Reviewing full published crate delta for genuine Cargo Vet audit coverage; all-feature regression and security verification in progress.
+- Final lockfile diff contains only curve25519-dalek version/checksum; discarded Cargo's unrelated tempfile dependency-edge rewrite and verified the resulting lockfile with --locked.
+- Local all-feature suite: 1,752 passed, one pre-existing ignored doctest. Used the same temporary shell kill utility adapter needed by prior TLS CLI tests in this sandbox.
+- Formatting and strict all-target/all-feature Clippy passed. Cargo Audit reports no vulnerabilities (four pre-existing informational warnings remain under unchanged policy).
+- Cargo Vet correctly blocks the new version pending a safe-to-deploy delta audit; review in progress, with no new exemptions or policy changes.
+- Complete published-crate delta independently reviewed; recorded safe-to-deploy delta audit, preserving existing baseline exemption and all security policy. Upstream AVX512 134 tests, serial/u32 7 tests, and two dedicated IFMA regressions passed.
