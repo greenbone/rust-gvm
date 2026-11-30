@@ -81,3 +81,49 @@ All nine omission/boolean combinations are codec-tested. The versioned client
 round trip checks anonymization alongside disabled encryption in mock command
 history; mock bundle bytes remain an inert fixed fixture, not evidence of
 actual encryption or anonymization. Existing command version gates are unchanged.
+
+## File-search exclusions (#890; writes only)
+
+Following [python-gvm #1411](https://github.com/greenbone/python-gvm/pull/1411),
+`AgentConfigOpts::file_search` supports both `ModifyAgentRequest::config` and
+`ModifyAgentControlScanConfigRequest::agent_defaults` through the shared encoder.
+The existing GMP 22.8 command gates are unchanged.
+
+```rust
+use gvm_gmp::commands::agents::{
+    AgentConfigOpts, AgentFileSearchConfig, ModifyAgentRequest,
+    ModifyAgentControlScanConfigRequest,
+};
+use gvm_gmp::EntityId;
+
+let config = AgentConfigOpts {
+    file_search: Some(AgentFileSearchConfig {
+        excluded_paths: Some(vec![r"C:\Program Files\Agent".into(),
+                                  r"\\server\share".into()]),
+    }),
+    ..Default::default()
+};
+let mut agent = ModifyAgentRequest::new(vec![EntityId::new("agent-1")?]);
+agent.config = Some(config.clone());
+let mut controller =
+    ModifyAgentControlScanConfigRequest::new(EntityId::new("controller-1")?);
+controller.agent_defaults = Some(config);
+```
+
+- `file_search: None` omits the section, preserving existing request behavior.
+- `Some(AgentFileSearchConfig::default())` emits `<file_search/>`, without a list.
+- `excluded_paths: Some(vec![])` emits
+  `<file_search><excluded_paths is_list="1"/></file_search>` to clear exclusions.
+- A populated list emits one `<item>` per path with `is_list="1"` on
+  `<excluded_paths>`. Strings retain ordering, whitespace, and backslashes;
+  only XML escaping is applied. Paths are not normalized or interpreted locally.
+
+The section is nested under `<config>` for agent updates and under
+`<config_defaults><agent_defaults>` for controller defaults. Exact-wire tests
+cover all four states for both commands, including Windows, doubled-backslash,
+UNC, whitespace, and XML-special-character inputs.
+
+**Deferred follow-up:** GET/read-back support in `responses::agent::AgentConfig`
+and the scanner defaults that reuse it is not implemented by this write change.
+Response parsers, fixtures, and mock persistence remain unchanged; these tests
+prove request serialization, not a live-gvmd round trip or GET projection.

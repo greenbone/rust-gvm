@@ -91,6 +91,12 @@ criteria = "safe-to-run"
 version = "1.0.0"
 notes = "Reviewed the complete published no_std crate. It caches x86/x86_64 CPU-feature bits obtained through guarded CPUID/XGETBV intrinsics; XGETBV is called only after CPU and OS XSAVE support checks, and no files, processes, network connections, or other ambient capabilities are used."
 
+[[audits.curve25519-dalek]]
+who = "Agent: b02-agent-035"
+criteria = "safe-to-deploy"
+delta = "5.0.0 -> 5.1.0"
+notes = "Reviewed complete published crate delta: IFMA lazy-negation underflow fix for RUSTSEC-2026-0620, point validation, half-width and variable-time triple-scalar APIs, NAF and field-arithmetic refactoring, SIMD dispatch, dependencies, and unchanged build behavior. Independently recomputed new u32/u64 basepoint constants and odd multiples. Upstream AVX512 suite (134 tests), serial/u32 triple-scalar tests (7), and dedicated IFMA regressions (2) passed. No new raw unsafe blocks or ambient capabilities; production dependencies and MSRV unchanged. No deployment-security regression identified. This delta relies on the existing 5.0.0 baseline exemption, not a new full baseline audit."
+
 [[audits.num-bigint]]
 who = "Thoth"
 criteria = "safe-to-deploy"
