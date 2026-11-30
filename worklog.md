@@ -86,3 +86,19 @@
 - Reject empty/self-closing/whitespace-only successful token payloads in the owning GMP parser with redacted InvalidValue; preserve existing decoding and opaque nonempty values.
 - Six GMP token tests and four all-feature typed-client token tests passed; strict workspace/all-target/all-feature Clippy and fmt check passed.
 - Based on fa990ad (PR #872 protected-filter accepted tip); incremental PR targets b02/protected-report-filter to retain that helper without duplicating its diff. No merge authorized or performed.
+
+# Worklog: rust-gvm #890
+
+- Created isolated worktree from origin/main at 43fa1c9; original checkout untouched.
+- Verified authenticated GitHub identity hive-bumblebee and read issue/project guidance.
+- Added optional file-search write configuration to the existing shared encoder; read-back explicitly deferred.
+- Verification and PR publication pending.
+
+- Initial focused test blocked by default rustc 1.85.1 (project requires 1.89+); checking installed toolchains.
+- Reused installed workspace GNU toolchain (Rust 1.100.1) via explicit RUSTUP_TOOLCHAIN; no host/toolchain changes.
+- Focused exact-wire matrix passed for both commands; default workspace suite passed, including typed-client regressions.
+- All-feature tests and strict Clippy running. Documentation explicitly records omitted section/list versus clear and defers read-back.
+- Strict all-target/all-feature Clippy passed. First all-feature run hit an environment-only TLS CLI failure: no external `kill` executable. Retrying with a temporary PATH adapter calling the shell builtin, without source changes.
+- Python integration initially lacked python-gvm; installed repository hash-locked requirements into an isolated temporary venv and reran.
+- Final verification passed: default workspace 1,114 tests; all-feature workspace 1,752 tests (one existing ignored doctest in each), strict Clippy, formatting, diff whitespace checks, and 28 Python integration PASS checks (Unix/TLS/mTLS).
+- Final scope: shared write model/encoder, client config re-export, exact-wire test matrix, public examples/deferred-read-back documentation, and this worklog. Preparing issue-linked PR without merging.

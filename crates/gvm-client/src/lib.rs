@@ -92,8 +92,8 @@ use wire_trace::redact_wire_bytes;
 
 pub use error::GvmError;
 pub use gvm_gmp::commands::agents::{
-    AgentConfigOpts, AgentControlConfig, AgentHeartbeatConfig, AgentInstallerLanguage,
-    AgentRetryConfig, AgentScriptExecutorConfig,
+    AgentConfigOpts, AgentControlConfig, AgentFileSearchConfig, AgentHeartbeatConfig,
+    AgentInstallerLanguage, AgentRetryConfig, AgentScriptExecutorConfig,
 };
 pub use gvm_gmp::commands::aggregates::{AggregateMode, AggregateSort, AggregateSortStatistic};
 pub use gvm_gmp::commands::help::HelpMode;
