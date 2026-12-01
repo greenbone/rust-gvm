@@ -338,7 +338,7 @@ async fn stateful_create_agent_group_task_preserves_agent_group_id() {
 }
 
 #[tokio::test]
-async fn stateful_modify_agent_group_clears_non_empty_membership() {
+async fn stateful_modify_agent_group_preserves_replaces_and_rejects_empty_membership() {
     let Some(server) = stateful_server_with_version(GmpVersion::V22_8).await else {
         return;
     };
@@ -390,25 +390,48 @@ async fn stateful_modify_agent_group_clears_non_empty_membership() {
     assert!(unchanged.contains("<max_delay_seconds>30</max_delay_seconds>"));
     assert!(!unchanged.contains("Must not persist"));
 
-    let modified = send_recv(
-        &mut stream,
-        format!(
-            "<modify_agent_group agent_group_id=\"{group_id}\"><scheduler_cron_time>0 */10 * * *</scheduler_cron_time><name>Group</name><agents/></modify_agent_group>"
+    for agents in ["<agents/>", "<agents></agents>"] {
+        let rejected = send_recv(
+            &mut stream,
+            format!("<modify_agent_group agent_group_id=\"{group_id}\"><name>Must not persist</name><scheduler_cron_time>0 */10 * * *</scheduler_cron_time><max_delay_seconds>60</max_delay_seconds><comment>Must not persist</comment>{agents}</modify_agent_group>").as_bytes(),
+        ).await;
+        assert_eq!(rejected.status_code(), Some(400));
+        assert_eq!(
+            rejected.status_text().as_deref(),
+            Some("No agents provided")
+        );
+        let unchanged = send_recv(
+            &mut stream,
+            format!("<get_agent_groups agent_group_id=\"{group_id}\"/>").as_bytes(),
         )
-        .as_bytes(),
+        .await;
+        assert_eq!(unchanged.as_str().unwrap(), before);
+    }
+
+    // Omission changes metadata but preserves both existing members.
+    let omitted = send_recv(&mut stream, format!("<modify_agent_group agent_group_id=\"{group_id}\"><name>Renamed</name><scheduler_cron_time>0 */10 * * *</scheduler_cron_time></modify_agent_group>").as_bytes()).await;
+    assert_eq!(omitted.status_code(), Some(200));
+    let preserved = send_recv(
+        &mut stream,
+        format!("<get_agent_groups agent_group_id=\"{group_id}\"/>").as_bytes(),
     )
     .await;
-    assert_eq!(modified.status_code(), Some(200));
+    let preserved = preserved.as_str().unwrap();
+    assert!(preserved.contains("<name>Renamed</name>"));
+    assert!(preserved.contains("<agent id=\"agent-1\">"));
+    assert!(preserved.contains("<agent id=\"agent-2\">"));
 
+    let replaced = send_recv(&mut stream, format!("<modify_agent_group agent_group_id=\"{group_id}\"><name>Replaced</name><scheduler_cron_time>0 */10 * * *</scheduler_cron_time><agents><agent id=\"agent-3\"/></agents></modify_agent_group>").as_bytes()).await;
+    assert_eq!(replaced.status_code(), Some(200));
     let after = send_recv(
         &mut stream,
         format!("<get_agent_groups agent_group_id=\"{group_id}\"/>").as_bytes(),
     )
     .await;
-    let after = after.as_str().expect("valid UTF-8");
-    assert!(after.contains("<agents></agents>"));
-    assert!(after.contains("<max_delay_seconds>0</max_delay_seconds>"));
-    assert!(!after.contains("<agent id="));
+    let after = after.as_str().unwrap();
+    assert!(after.contains("<agent id=\"agent-3\">"));
+    assert!(!after.contains("<agent id=\"agent-1\">"));
+    assert!(!after.contains("<agent id=\"agent-2\">"));
 
     server.shutdown().await;
 }
