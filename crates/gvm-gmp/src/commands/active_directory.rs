@@ -69,7 +69,10 @@ pub struct GetActiveDirectoryObjectsRequest {
     pub credential_id: EntityId,
     /// Defaults to onelevel when omitted.
     pub scope: Option<ActiveDirectorySearchScope>,
-    /// Fetch limit, from 1 through 1000; omitted uses the server default.
+    /// Fetch limit, from 1 through 10,000; omission uses the server-configured ceiling.
+    ///
+    /// The server defaults to 1,000 and can reject a request above its configured
+    /// ceiling even within this range. Explicit values are sent without clamping.
     pub max_results: Option<u32>,
     /// Include disabled computers; the server defaults to true.
     pub include_disabled_computers: Option<bool>,
@@ -110,11 +113,11 @@ impl GmpRequestCodec for GetActiveDirectoryObjectsRequest {
     fn validate(&self) -> Result<(), GmpRequestError> {
         if self
             .max_results
-            .is_some_and(|limit| !(1..=1000).contains(&limit))
+            .is_some_and(|limit| !(1..=10_000).contains(&limit))
         {
             return Err(GmpRequestError::invalid_field(
                 "max_results",
-                "must be between 1 and 1000",
+                "must be between 1 and 10000",
             ));
         }
         for (field, value) in [("base_dn", &self.base_dn), ("group_dn", &self.group_dn)] {
