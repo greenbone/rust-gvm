@@ -170,7 +170,8 @@ pub struct ModifyAgentGroupRequest {
     /// Agent-membership update.
     ///
     /// Omission preserves membership, a non-empty replacement updates it, and
-    /// [`CollectionUpdate::Clear`] emits an empty `agents` element to clear it.
+    /// [`CollectionUpdate::Clear`] and empty replacements are rejected: current
+    /// gvmd rejects explicit empty `agents` elements with "No agents provided".
     pub agent_ids: CollectionUpdate<EntityId>,
 }
 
@@ -199,6 +200,14 @@ impl GmpRequestCodec for ModifyAgentGroupRequest {
             return Err(GmpRequestError::invalid_field(
                 "name",
                 "must not be missing or empty",
+            ));
+        }
+        if matches!(&self.agent_ids, CollectionUpdate::Clear)
+            || matches!(&self.agent_ids, CollectionUpdate::Replace(ids) if ids.is_empty())
+        {
+            return Err(GmpRequestError::invalid_field(
+                "agent_ids",
+                "must not be empty; gvmd does not support clearing agent-group membership",
             ));
         }
         crate::agent_schedule::validate_delay(self.max_delay_seconds)

@@ -179,13 +179,11 @@ client.modify_agent_group(modify).await?;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-`CollectionUpdate::Omitted` preserves agent membership, a non-empty
-replacement emits repeated `agent` children, and `CollectionUpdate::Clear`
-emits `<agents/>`. Clear support depends on
-[greenbone/gvmd#3251](https://github.com/greenbone/gvmd/pull/3251), based on gvmd
-revision `9163aa969b74d8ee4d06320fe15d2e685fc7f283`, which distinguishes a present
-empty list from omission and deletes existing relationships. Land and deploy
-that server change before publishing or deploying this downstream behavior.
+`CollectionUpdate::Omitted` preserves agent membership; a nonempty replacement
+emits repeated `agent` children. `CollectionUpdate::Clear` and empty replacements
+are rejected locally, never converted to omission. Current gvmd rejects explicit
+`<agents/>` with status 400, `No agents provided`; GMP 22.8 does not imply clear
+support. See [agent-group evidence](agent-group-request-gvmd-evidence.md).
 
 List requests implement `Default`; detail, clone, and delete requests use
 their resource identifier constructors. The six named client conveniences
