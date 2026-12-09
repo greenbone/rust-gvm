@@ -4313,6 +4313,44 @@ async fn ad_discovery_facade_preserves_collection_and_server_policy() {
     server.shutdown().await;
 }
 
+#[tokio::test]
+async fn ad_discovery_preserves_lower_server_ceiling_rejection_without_clamping() {
+    use gvm_gmp::commands::active_directory::GetActiveDirectoryObjectsRequest;
+    let help = r#"<help_response status="200" status_text="OK"><schema format="XML"><command><name>get_active_directory_objects</name></command></schema></help_response>"#;
+    // Source-shaped response from a deployment whose configured ceiling is 1000.
+    let denial = r#"<get_active_directory_objects_response status="400" status_text="Invalid max_results"/>"#;
+    let Some(server) = fixture_server(
+        MockVersion::V22_8,
+        &[("help", help), ("get_active_directory_objects", denial)],
+    )
+    .await
+    else {
+        return;
+    };
+    let mut connection = client(&server).await;
+    connection
+        .discover_commands()
+        .await
+        .expect("discover AD search");
+    for limit in [1001, 10_000] {
+        server.clear_history();
+        let mut request = GetActiveDirectoryObjectsRequest::new(id(CREATED_ID));
+        request.max_results = Some(limit);
+        let error = connection
+            .get_active_directory_objects(request)
+            .await
+            .expect_err("configured server ceiling remains authoritative");
+        assert!(matches!(error, GvmError::Server { status: 400, message }
+            if message == "Invalid max_results"));
+        let history = server.command_history();
+        assert_eq!(history.len(), 1, "must not retry with a clamped value");
+        assert_eq!(history[0].command_name(), "get_active_directory_objects");
+        assert_eq!(std::str::from_utf8(history[0].raw_xml()).expect("XML"),
+            format!("<get_active_directory_objects credential_id=\"{CREATED_ID}\" max_results=\"{limit}\"/>"));
+    }
+    server.shutdown().await;
+}
+
 fn partial_ad_update_cases() -> [(
     &'static str,
     gvm_gmp::commands::credentials::ActiveDirectoryCredentialFields,
