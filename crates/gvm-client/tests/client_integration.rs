@@ -1120,7 +1120,11 @@ async fn typed_help_preserves_brief_xml_over_unix_transport() {
 
     assert!(response.help_text.is_empty());
     assert_eq!(schema.format.as_deref(), Some("XML"));
-    assert_eq!(schema.commands.len(), 6);
+    assert_eq!(schema.commands.len(), 7);
+    assert!(schema
+        .commands
+        .iter()
+        .any(|command| command.name == "logout"));
     assert!(schema
         .commands
         .iter()

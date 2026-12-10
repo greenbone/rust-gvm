@@ -975,3 +975,37 @@ Copyright 2026 Greenbone AG
 - [python-gvm](https://github.com/greenbone/python-gvm) — Official Python GMP library
 - [gvmd](https://github.com/greenbone/gvmd) — Greenbone Vulnerability Manager daemon
 - [openvas-mcp-server](https://github.com/greenbone-hive/openvas-mcp-server) — MCP Server for OpenVAS/Greenbone
+
+### JWT authentication lifecycle
+
+Current JWT-enabled gvmd builds can issue and rotate token pairs. This is optional
+build/runtime support, not guaranteed by GMP 22.8. Password-only APIs are unchanged.
+See [the pinned contract and mock limits](docs/jwt-authentication-gvmd-evidence.md).
+
+```rust,no_run
+use gvm_client::GmpClient;
+use gvm_connection::UnixSocketConnection;
+use gvm_gmp::commands::authentication::{AuthenticateRequest, RefreshTokenRequest, LogoutRequest};
+
+# async fn lifecycle(client: &mut GmpClient<UnixSocketConnection>) -> Result<(), Box<dyn std::error::Error>> {
+let mut login = AuthenticateRequest::new("admin", "password");
+login.request_token = Some(true);
+let pair = client.authenticate(login).await?;
+let access = pair.token.ok_or("server omitted access token")?;
+let refresh = pair.refresh_token.ok_or("server omitted refresh token")?;
+client.logout(LogoutRequest::new()).await?; // connection only; does not revoke
+let rotated = client.refresh_token(RefreshTokenRequest::new(access, refresh)).await?;
+let access = rotated.token.ok_or("server omitted access token")?;
+let refresh = rotated.refresh_token.ok_or("server omitted refresh token")?;
+// Refresh does not authenticate the connection. Explicit login is separate.
+client.authenticate(AuthenticateRequest::with_token(access.clone())).await?;
+client.logout(LogoutRequest::with_tokens(access, refresh)).await?;
+# Ok(())
+# }
+```
+
+Store both replacement tokens atomically; serialize refresh attempts and never
+blindly retry a lost refresh response (replay revokes the refresh session).
+`refresh_token_expiration_time` is optional absolute Unix seconds, not a TTL.
+Refresh/token logout allow expired access JWTs; issued access JWTs remain valid
+until expiry after revocation. Disconnect alone never revokes refresh sessions.

@@ -112,3 +112,15 @@
 - Formatting and strict all-target/all-feature Clippy passed. Cargo Audit reports no vulnerabilities (four pre-existing informational warnings remain under unchanged policy).
 - Cargo Vet correctly blocks the new version pending a safe-to-deploy delta audit; review in progress, with no new exemptions or policy changes.
 - Complete published-crate delta independently reviewed; recorded safe-to-deploy delta audit, preserving existing baseline exemption and all security policy. Upstream AVX512 134 tests, serial/u32 7 tests, and two dedicated IFMA regressions passed.
+
+## Issue #898 JWT lifecycle
+- Verified authenticated GitHub issue and python-gvm PR1417; inspecting gvmd origin/main a393e779f contract, including pre-auth refresh and session-only revocation.
+- Implementing additive typed lifecycle, redacted response fields, bounded stateful mock and tests. Password API unchanged.
+- Verified JWT builds can report 22.7; added optional pre-auth capability state instead of mandatory help (which gvmd rejects before authentication). Replay revokes the full refresh session; old access JWTs remain valid until expiry.
+- Focused client lifecycle + both surface inventories passed (9 tests), including pre-auth expiry, replay, connection state and wire redaction. Adding bounds and capability/error regressions before full checks.
+- Independent review found a mock capacity-failure authentication-state bug; corrected issuance+authentication atomically under one store lock and added capacity, expired-consumed replay, and positive discovery regressions.
+- Default suite initially found new-test construction and generated support-matrix count drift; fixed both before rerun.
+- Default workspace suite passed: 1,119 tests, one pre-existing ignored doctest. All-feature positive-discovery regression exposed the mock's bounded help list missing new commands; added refresh/logout advertisements and pre-auth mock version check.
+- All-feature workspace suite passed: 1,762 tests, one pre-existing ignored doctest. Used a task-scoped external kill adapter for existing TLS CLI tests; no project behavior/security bypass. Strict Clippy identified test-module item ordering; relocated declarations without semantic changes.
+- Final strict all-target/all-feature Clippy passed; default workspace rerun passed after declaration ordering and help fixes. Formatting and diff whitespace checks passed. Canonical ledger now has 1,049 rows; 272 typed facades are enforced (269 execute delegates plus three frozen ticket paths).
+- Final exact-tree all-feature rerun passed (1,762 tests, one existing ignored doctest). All checks complete; no live gvmd endpoint available/used. Logs retained outside generated build output at /workspace/reports/jwt-898. Preparing issue-linked PR; no merge and no rust-gvm-api edits.

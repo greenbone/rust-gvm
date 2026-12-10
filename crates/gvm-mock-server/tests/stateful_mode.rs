@@ -140,12 +140,13 @@ async fn stateful_auth_issues_and_accepts_token() {
     )
     .await;
     assert_eq!(issued.status_code(), Some(200));
-    assert_eq!(issued.child_text("token").as_deref(), Some("mock-token"));
+    let token = issued.child_text("token").expect("issued token");
 
     let mut token_stream = UnixStream::connect(path).await.expect("connect failed");
     let authenticated = send_recv(
         &mut token_stream,
-        b"<authenticate><credentials><token>mock-token</token></credentials></authenticate>",
+        format!("<authenticate><credentials><token>{token}</token></credentials></authenticate>")
+            .as_bytes(),
     )
     .await;
     assert_eq!(authenticated.status_code(), Some(200));

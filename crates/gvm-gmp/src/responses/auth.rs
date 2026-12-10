@@ -20,6 +20,10 @@ pub struct AuthenticateResponse {
     pub timezone: Option<String>,
     pub password_warning: Option<String>,
     pub token: Option<String>,
+    /// Opaque refresh secret, present when token-pair issuance is requested.
+    pub refresh_token: Option<String>,
+    /// Absolute refresh expiration, in Unix seconds (not a duration).
+    pub refresh_token_expiration_time: Option<i64>,
 }
 
 impl fmt::Debug for AuthenticateResponse {
@@ -31,6 +35,14 @@ impl fmt::Debug for AuthenticateResponse {
             .field("timezone", &self.timezone)
             .field("password_warning", &self.password_warning)
             .field("token", &self.token.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field(
+                "refresh_token_expiration_time",
+                &self.refresh_token_expiration_time,
+            )
             .finish()
     }
 }
@@ -46,6 +58,16 @@ impl AuthenticateResponse {
             timezone: root.optional_child_text("timezone"),
             password_warning: root.optional_child_text("password_warning"),
             token: root.optional_child_text("token"),
+            refresh_token: root.optional_child_text("refresh_token"),
+            refresh_token_expiration_time: root
+                .optional_child_text("refresh_token_expiration_time")
+                .map(|value| {
+                    value.parse::<i64>().map_err(|_| ParseError::InvalidValue {
+                        field: "refresh_token_expiration_time".into(),
+                        value: "[REDACTED]".into(),
+                    })
+                })
+                .transpose()?,
         })
     }
 }
@@ -55,6 +77,12 @@ impl GmpResponse for AuthenticateResponse {
         Self::from_response(response)
     }
 }
+
+/// Token rotation returns the same optional token-pair fields as authentication.
+/// Optional fields preserve compatibility with token-less/error server responses.
+pub type RefreshTokenResponse = AuthenticateResponse;
+/// Successful connection logout or refresh-session revocation.
+pub type LogoutResponse = crate::responses::ActionResponse;
 
 #[cfg(test)]
 mod tests {

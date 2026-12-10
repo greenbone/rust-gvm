@@ -7,11 +7,11 @@ not a claim of full conformance with every gvmd deployment or feature build.
 
 | Negotiated GMP version | Typed client family | Registry entries permitted | Mock version |
 |---|---|---:|---|
-| 22.4 | `Gmp224` | 115 | `V22_4` |
-| 22.5 | `Gmp225` | 115 | `V22_5` |
-| 22.6 | `Gmp226` | 120 | `V22_6` |
-| 22.7 | `Gmp227` | 122 | `V22_7` |
-| 22.8 and newer | `GmpNext` | 157 | `V22_8` |
+| 22.4 | `Gmp224` | 116 | `V22_4` |
+| 22.5 | `Gmp225` | 116 | `V22_5` |
+| 22.6 | `Gmp226` | 121 | `V22_6` |
+| 22.7 | `Gmp227` | 123 | `V22_7` |
+| 22.8 and newer | `GmpNext` | 158 | `V22_8` |
 
 The command count is derived from
 `gvm_gmp::capabilities::COMMAND_CAPABILITIES`. Five commands require GMP 22.6
@@ -59,16 +59,16 @@ the canonical request until the server advertises 22.8.
 
 ## Command and mock qualification
 
-The registry contains 167 wire command names:
+The registry contains 169 wire command names:
 
 | Qualification | Count | Meaning |
 |---|---:|---|
-| Stateful mock behavior | 151 | Bespoke behavior or deterministic generic CRUD |
+| Stateful mock behavior | 153 | Bespoke behavior or deterministic generic CRUD |
 | Fixture mock behavior | 9 | Deterministic built-in fixture response |
 | Echo-only mock behavior | 4 | Intentionally limited to a generic success response |
 | Explicitly rejected mock behavior | 3 | Known schema name with a source-backed negative built-in response |
 | Current pinned `GMP.xml.in` | 166 | Baseline snapshot plus pinned AD supplement |
-| Public gvmd source only | 1 | Implemented publicly but omitted from that schema |
+| Public gvmd source only | 3 | Implemented publicly but omitted from that schema |
 | Legacy compatibility | 0 | Retained for public legacy-client compatibility |
 
 Mock support is test support, not proof of real-gvmd conformance. In particular,
@@ -168,3 +168,15 @@ The [feature-level client and mock matrix](gmp-feature-mock-contract.md)
 records all eleven #847–857 slices, their migration/evidence links, capability
 requirements, and the boundary between persisted state, source-shaped fixtures,
 scripted outcomes and live-server behavior. REST delivery is tracked separately.
+
+## JWT pre-authentication commands
+
+`refresh_token` and `logout` are source-qualified additions outside the baseline
+schema snapshot. [Pinned JWT evidence](jwt-authentication-gvmd-evidence.md) verifies
+22.7-reporting builds can expose JWT support, while 22.8 alone cannot guarantee it.
+Refresh has an observed 22.7 floor and optional pre-auth discovery; unknown
+availability permits an explicit attempt, not a claim of runtime availability.
+Authenticated help can refine support, but is never required on a fresh connection.
+Bare logout and password authentication remain baseline operations. Their command
+names do not prove optional token-mode support. The bounded stateful mock does not
+perform JWT cryptography or emulate production database cleanup/locking.

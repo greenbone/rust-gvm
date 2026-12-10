@@ -3,9 +3,11 @@
 
 use crate::{GmpClient, GvmError};
 use gvm_connection::GvmConnection;
-use gvm_gmp::commands::authentication::AuthenticateRequest;
+use gvm_gmp::commands::authentication::{AuthenticateRequest, LogoutRequest, RefreshTokenRequest};
 use gvm_gmp::commands::version::GetVersionRequest;
-use gvm_gmp::responses::{AuthenticateResponse, GetVersionResponse};
+use gvm_gmp::responses::{
+    AuthenticateResponse, GetVersionResponse, LogoutResponse, RefreshTokenResponse,
+};
 
 impl<C: GvmConnection + Send> GmpClient<C> {
     // ── Version & Auth ────────────────────────────────────────────────────────
@@ -29,6 +31,21 @@ impl<C: GvmConnection + Send> GmpClient<C> {
         &mut self,
         request: AuthenticateRequest,
     ) -> Result<AuthenticateResponse, GvmError> {
+        self.execute(request).await
+    }
+    /// Rotate tokens without changing connection authentication.
+    /// # Errors
+    /// Preserves validation, transport and server errors.
+    pub async fn refresh_token(
+        &mut self,
+        request: RefreshTokenRequest,
+    ) -> Result<RefreshTokenResponse, GvmError> {
+        self.execute(request).await
+    }
+    /// Log out this connection and optionally revoke a refresh session.
+    /// # Errors
+    /// Preserves validation, transport and server errors.
+    pub async fn logout(&mut self, request: LogoutRequest) -> Result<LogoutResponse, GvmError> {
         self.execute(request).await
     }
 }
