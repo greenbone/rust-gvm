@@ -7,7 +7,7 @@ use std::fmt;
 
 use gvm_protocol::{Request as _, XmlCommand};
 
-use crate::responses::AuthenticateResponse;
+use crate::responses::{AuthenticateResponse, LogoutResponse, RefreshTokenResponse};
 use crate::{GmpCommand, GmpRequest, GmpRequestCodec, GmpRequestError, GmpVersion};
 
 /// Credentials accepted by current gvmd authentication.
@@ -142,6 +142,117 @@ fn validate_secret(value: &str, field: &'static str) -> Result<(), GmpRequestErr
             "must contain only XML 1.0 characters",
         ))
     }
+}
+
+/// Rotate a token pair without authenticating the connection. Access may be expired.
+#[derive(Clone)]
+pub struct RefreshTokenRequest {
+    /// Opaque access JWT.
+    pub token: String,
+    /// Current refresh secret.
+    pub refresh_token: String,
+}
+impl RefreshTokenRequest {
+    /// Create a rotation request; keep both replacement tokens on success.
+    #[must_use]
+    pub fn new(token: impl Into<String>, refresh_token: impl Into<String>) -> Self {
+        Self {
+            token: token.into(),
+            refresh_token: refresh_token.into(),
+        }
+    }
+}
+impl fmt::Debug for RefreshTokenRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RefreshTokenRequest")
+            .field("credentials", &"[REDACTED]")
+            .finish()
+    }
+}
+impl GmpRequestCodec for RefreshTokenRequest {
+    fn validate(&self) -> Result<(), GmpRequestError> {
+        validate_secret(&self.token, "token")?;
+        validate_secret(&self.refresh_token, "refresh_token")
+    }
+    fn command(&self) -> Option<GmpCommand> {
+        Some(GmpCommand::new("refresh_token"))
+    }
+    fn encode(&self, _version: GmpVersion) -> Result<Vec<u8>, GmpRequestError> {
+        self.validate()?;
+        let mut command = XmlCommand::new("refresh_token");
+        command.add_element("token").set_text(&self.token);
+        command
+            .add_element("refresh_token")
+            .set_text(&self.refresh_token);
+        Ok(command.to_bytes())
+    }
+}
+impl GmpRequest for RefreshTokenRequest {
+    type Response = RefreshTokenResponse;
+}
+
+/// Log out this connection, optionally revoking a refresh session.
+/// Successful token logout also clears connection authentication; issued access
+/// JWTs remain valid until expiry. Disconnect alone never revokes refresh tokens.
+#[derive(Clone, Default)]
+pub struct LogoutRequest {
+    /// Access JWT (may be expired); must be paired with a refresh token.
+    pub token: Option<String>,
+    /// Refresh token identifying the session to revoke.
+    pub refresh_token: Option<String>,
+}
+impl LogoutRequest {
+    /// Log out the connection only.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Revoke a token session, including before connection authentication.
+    #[must_use]
+    pub fn with_tokens(token: impl Into<String>, refresh_token: impl Into<String>) -> Self {
+        Self {
+            token: Some(token.into()),
+            refresh_token: Some(refresh_token.into()),
+        }
+    }
+}
+impl fmt::Debug for LogoutRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LogoutRequest")
+            .field("credentials", &"[REDACTED]")
+            .finish()
+    }
+}
+impl GmpRequestCodec for LogoutRequest {
+    fn validate(&self) -> Result<(), GmpRequestError> {
+        match (&self.token, &self.refresh_token) {
+            (None, None) => Ok(()),
+            (Some(token), Some(refresh)) => {
+                validate_secret(token, "token")?;
+                validate_secret(refresh, "refresh_token")
+            }
+            _ => Err(GmpRequestError::invalid_combination(
+                &["token", "refresh_token"],
+                "must be supplied together",
+            )),
+        }
+    }
+    fn command(&self) -> Option<GmpCommand> {
+        Some(GmpCommand::new("logout"))
+    }
+    fn encode(&self, _version: GmpVersion) -> Result<Vec<u8>, GmpRequestError> {
+        self.validate()?;
+        let mut command = XmlCommand::new("logout");
+        if let (Some(token), Some(refresh)) = (&self.token, &self.refresh_token) {
+            command.set_attribute("token", "1");
+            command.add_element("token").set_text(token);
+            command.add_element("refresh_token").set_text(refresh);
+        }
+        Ok(command.to_bytes())
+    }
+}
+impl GmpRequest for LogoutRequest {
+    type Response = LogoutResponse;
 }
 
 #[cfg(test)]

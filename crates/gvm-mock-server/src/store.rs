@@ -1326,6 +1326,7 @@ struct StoreInner {
     asset_input_profile: AssetInputProfile,
     /// Authenticated session principals.
     authenticated_sessions: HashMap<u64, String>,
+    auth_tokens: crate::auth_tokens::TokenState,
     /// Configured credentials.
     username: String,
     password: String,
@@ -2041,6 +2042,7 @@ impl ResourceStore {
                 next_insertion_order,
                 asset_input_profile: AssetInputProfile::GvmdStrict,
                 authenticated_sessions: HashMap::new(),
+                auth_tokens: crate::auth_tokens::TokenState::default(),
                 username: username.to_string(),
                 password: password.to_string(),
                 system_administration: SystemAdministrationState::default(),
@@ -2219,10 +2221,10 @@ impl ResourceStore {
         }
     }
 
-    /// Authenticate a session with the deterministic token issued by the mock.
+    /// Authenticate a session with an unexpired, issued mock access token.
     pub fn authenticate_token(&self, session_id: u64, token: &str) -> bool {
         let mut inner = self.inner.write().expect("store lock poisoned");
-        if token == Self::AUTH_TOKEN {
+        if inner.auth_tokens.valid_access(token) {
             let username = inner.username.clone();
             inner.authenticated_sessions.insert(session_id, username);
             true
@@ -2231,10 +2233,52 @@ impl ResourceStore {
         }
     }
 
-    /// Return the deterministic token used by stateful authentication.
+    /// Legacy fixture token; not accepted by the stateful lifecycle model.
     #[must_use]
     pub fn authentication_token() -> &'static str {
         Self::AUTH_TOKEN
+    }
+
+    /// Advance the mock token clock without sleeping (access lifetime 60s, refresh 900s).
+    pub fn advance_token_clock(&self, seconds: u32) {
+        self.inner
+            .write()
+            .expect("store lock poisoned")
+            .auth_tokens
+            .advance(seconds);
+    }
+
+    pub(crate) fn authenticate_and_issue_tokens(
+        &self,
+        session_id: u64,
+        username: &str,
+        password: &str,
+    ) -> Result<String, u16> {
+        let mut inner = self.inner.write().expect("store lock poisoned");
+        if inner.username != username || inner.password != password {
+            return Err(400);
+        }
+        let pair = inner.auth_tokens.issue().ok_or(503_u16)?;
+        inner
+            .authenticated_sessions
+            .insert(session_id, username.to_string());
+        Ok(pair)
+    }
+
+    pub(crate) fn refresh_auth_tokens(&self, access: &str, refresh: &str) -> Option<String> {
+        self.inner
+            .write()
+            .expect("store lock poisoned")
+            .auth_tokens
+            .rotate(access, refresh)
+    }
+
+    pub(crate) fn revoke_auth_tokens(&self, access: &str, refresh: &str) -> bool {
+        self.inner
+            .write()
+            .expect("store lock poisoned")
+            .auth_tokens
+            .revoke(access, refresh)
     }
 
     /// Check if a session is authenticated.
@@ -4428,7 +4472,15 @@ mod tests {
         assert!(store.is_authenticated(1));
         assert!(!store.authenticate(2, "user", "wrong"));
         assert!(!store.is_authenticated(2));
-        assert!(store.authenticate_token(3, ResourceStore::authentication_token()));
+        let pair = store
+            .authenticate_and_issue_tokens(1, "user", "pass")
+            .unwrap();
+        let token = pair
+            .split("</token>")
+            .next()
+            .unwrap()
+            .trim_start_matches("<token>");
+        assert!(store.authenticate_token(3, token));
         assert!(store.is_authenticated(3));
         assert!(!store.authenticate_token(4, "wrong-token"));
         assert!(!store.is_authenticated(4));

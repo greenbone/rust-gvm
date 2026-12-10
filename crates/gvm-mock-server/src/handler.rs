@@ -553,6 +553,34 @@ impl SessionHandler {
             return self.handle_authenticate(cmd, raw_xml, store);
         }
 
+        // Token operations must work before authentication, without logging in.
+        if cmd.name == "refresh_token" {
+            if !command_available(&cmd.name, self.version) {
+                return error_response(&cmd.name, 400, "Command unavailable in this GMP version");
+            }
+            let access = cmd.child_text("token").unwrap_or_default();
+            let refresh = cmd.child_text("refresh_token").unwrap_or_default();
+            return match store.refresh_auth_tokens(access, refresh) {
+                Some(pair) => format!("<refresh_token_response status=\"200\" status_text=\"OK\">{pair}</refresh_token_response>").into_bytes(),
+                None => error_response(&cmd.name, 400, "Authentication failed"),
+            };
+        }
+        if cmd.name == "logout" {
+            let token_mode = cmd.attr("token").is_some_and(|value| value != "0");
+            let valid = if token_mode {
+                let access = cmd.child_text("token").unwrap_or_default();
+                let refresh = cmd.child_text("refresh_token").unwrap_or_default();
+                store.revoke_auth_tokens(access, refresh)
+            } else {
+                store.is_authenticated(self.session_id)
+            };
+            if !valid {
+                return error_response(&cmd.name, 400, "Authentication failed");
+            }
+            store.end_session(self.session_id);
+            return b"<logout_response status=\"200\" status_text=\"User logged out\"/>".to_vec();
+        }
+
         // All other commands require authentication
         if !store.is_authenticated(self.session_id) {
             return error_response(&cmd.name, 401, "Not authenticated");
@@ -915,23 +943,30 @@ impl SessionHandler {
         store: &ResourceStore,
     ) -> Vec<u8> {
         let authenticated_with_password = parse_element_text(raw_xml, "token").is_none();
+        let mut issued_token = String::new();
         let authenticated = if authenticated_with_password {
             let username = parse_element_text(raw_xml, "username").unwrap_or_default();
             let password = parse_element_text(raw_xml, "password").unwrap_or_default();
-            store.authenticate(self.session_id, &username, &password)
+            if cmd.attr("token").is_some_and(|value| value != "0") {
+                match store.authenticate_and_issue_tokens(self.session_id, &username, &password) {
+                    Ok(pair) => {
+                        issued_token = pair;
+                        true
+                    }
+                    Err(503) => {
+                        return error_response(&cmd.name, 503, "Mock token capacity reached")
+                    }
+                    Err(_) => false,
+                }
+            } else {
+                store.authenticate(self.session_id, &username, &password)
+            }
         } else {
             let token = parse_element_text(raw_xml, "token").unwrap_or_default();
             store.authenticate_token(self.session_id, &token)
         };
 
         if authenticated {
-            let issued_token = if authenticated_with_password
-                && cmd.attr("token").is_some_and(|value| value != "0")
-            {
-                format!("<token>{}</token>", ResourceStore::authentication_token())
-            } else {
-                String::new()
-            };
             format!(
                 "<authenticate_response status=\"200\" status_text=\"OK\">\
                  <role>Admin</role>\
@@ -5258,7 +5293,7 @@ fn render_mock_report_export_download(export: &MockReportExport) -> String {
 }
 
 fn render_help_response(cmd: &ParsedCommand, version: GmpVersion) -> Vec<u8> {
-    const COMMANDS: [(&str, &str); 14] = [
+    const COMMANDS: [(&str, &str); 16] = [
         ("cancel_report_export", "Cancel a report export"),
         ("download_report_export", "Download a report export"),
         (
@@ -5288,6 +5323,8 @@ fn render_help_response(cmd: &ParsedCommand, version: GmpVersion) -> Vec<u8> {
         ("get_reports", "Get reports"),
         ("get_settings", "Get settings"),
         ("get_tasks", "Get tasks"),
+        ("logout", "Log out a connection or revoke a token session"),
+        ("refresh_token", "Rotate an access and refresh token pair"),
     ];
 
     let format = cmd.attr("format").map(str::to_ascii_lowercase);
@@ -6214,6 +6251,39 @@ fn target_source_update(cmd: &ParsedCommand) -> Result<Option<&str>, &'static st
 mod tests {
     use super::*;
     use crate::command_parser::parse_command;
+
+    #[test]
+    fn token_capacity_failure_does_not_authenticate_connection() {
+        let store = ResourceStore::with_credentials("admin", "secret");
+        for _ in 0..4096 {
+            store
+                .authenticate_and_issue_tokens(1, "admin", "secret")
+                .unwrap();
+        }
+        let handler = SessionHandler::new(
+            ServerMode::Stateful,
+            GmpVersion::V22_7,
+            CommandHistory::new(),
+            2,
+            None,
+            Some(store.clone()),
+            None,
+            None,
+            FaultEngine::new(vec![]),
+        );
+        let raw = br#"<authenticate token="1"><credentials><username>admin</username><password>secret</password></credentials></authenticate>"#;
+        let response = handler.handle_stateful(&parse_command(raw).unwrap(), raw);
+        assert!(String::from_utf8_lossy(&response).contains("status=\"503\""));
+        assert!(!store.is_authenticated(2));
+        assert!(store.is_authenticated(1));
+        let protected =
+            handler.handle_stateful(&parse_command(b"<get_tasks/>").unwrap(), b"<get_tasks/>");
+        assert!(String::from_utf8_lossy(&protected).contains("status=\"401\""));
+        let raw = br#"<authenticate><credentials><username>admin</username><password>secret</password></credentials></authenticate>"#;
+        let response = handler.handle_stateful(&parse_command(raw).unwrap(), raw);
+        assert!(String::from_utf8_lossy(&response).contains("status=\"200\""));
+        assert!(store.is_authenticated(2));
+    }
 
     #[test]
     fn permission_references_ignore_empty_ids_and_types() {

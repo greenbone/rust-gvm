@@ -126,6 +126,10 @@ pub enum CommandSupport {
     Supported,
     /// The command is version-permitted but requires [`GmpClient::discover_commands`].
     RequiresDiscovery,
+    /// Optional pre-auth command; an explicit attempt is permitted without help.
+    /// Availability depends on server build/runtime configuration. Discovery on
+    /// an already authenticated connection can refine this state.
+    AvailabilityUnknown,
     /// The negotiated server version is older than the command's minimum.
     UnsupportedVersion {
         /// Minimum GMP version required by the command.
@@ -145,7 +149,7 @@ impl CommandSupport {
         match self {
             Self::Supported => Some(true),
             Self::UnsupportedVersion { .. } | Self::NotAdvertised => Some(false),
-            Self::RequiresDiscovery | Self::UnknownCommand => None,
+            Self::RequiresDiscovery | Self::AvailabilityUnknown | Self::UnknownCommand => None,
         }
     }
 }
@@ -304,6 +308,13 @@ impl<C: GvmConnection> GmpClient<C> {
                     return CommandSupport::UnsupportedVersion { required };
                 }
             }
+            if capability.optional_pre_auth_discovery() {
+                return match &self.discovered_commands {
+                    None => CommandSupport::AvailabilityUnknown,
+                    Some(commands) if commands.contains(command_name) => CommandSupport::Supported,
+                    Some(_) => CommandSupport::NotAdvertised,
+                };
+            }
             if capability.requires_help_discovery {
                 return match &self.discovered_commands {
                     None => CommandSupport::RequiresDiscovery,
@@ -327,7 +338,7 @@ impl<C: GvmConnection> GmpClient<C> {
 
     /// Return the legacy tri-state view of a command's support.
     ///
-    /// This compatibility method maps both pending discovery and unknown names
+    /// This compatibility method maps pending discovery, optional availability, and unknown names
     /// to `None`. Use [`Self::command_support`] when those states need different
     /// caller actions.
     #[deprecated(since = "0.6.0", note = "use command_support for actionable states")]
@@ -586,7 +597,9 @@ impl<C: GvmConnection> GmpClient<C> {
 
     fn ensure_named_command_supported(&self, command_name: &str) -> Result<(), GvmError> {
         match self.command_support(command_name) {
-            CommandSupport::Supported | CommandSupport::UnknownCommand => Ok(()),
+            CommandSupport::Supported
+            | CommandSupport::AvailabilityUnknown
+            | CommandSupport::UnknownCommand => Ok(()),
             CommandSupport::RequiresDiscovery => Err(GvmError::CommandDiscoveryRequired {
                 command: command_name.to_string(),
             }),

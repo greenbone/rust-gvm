@@ -60,3 +60,31 @@ fn quick_start_target_request_has_required_port_selection() -> Result<(), Box<dy
     assert!(matches!(request.ports, TargetPortSelection::PortRange(_)));
     Ok(())
 }
+
+use gvm_gmp::commands::authentication::{LogoutRequest, RefreshTokenRequest};
+
+async fn lifecycle(
+    client: &mut GmpClient<UnixSocketConnection>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut login = AuthenticateRequest::new("admin", "password");
+    login.request_token = Some(true);
+    let pair = client.authenticate(login).await?;
+    let access = pair.token.ok_or("server omitted access token")?;
+    let refresh = pair.refresh_token.ok_or("server omitted refresh token")?;
+    client.logout(LogoutRequest::new()).await?; // connection only; does not revoke
+    let rotated = client
+        .refresh_token(RefreshTokenRequest::new(access, refresh))
+        .await?;
+    let access = rotated.token.ok_or("server omitted access token")?;
+    let refresh = rotated
+        .refresh_token
+        .ok_or("server omitted refresh token")?;
+    // Refresh does not authenticate the connection. Explicit login is separate.
+    client
+        .authenticate(AuthenticateRequest::with_token(access.clone()))
+        .await?;
+    client
+        .logout(LogoutRequest::with_tokens(access, refresh))
+        .await?;
+    Ok(())
+}
