@@ -52,12 +52,16 @@ fn modify_agent_group_membership_replacement_emits_exact_agents_container() {
 }
 
 #[test]
-fn modify_agent_group_membership_clear_emits_exact_empty_agents_container() {
-    let mut request = ModifyAgentGroupRequest::new(id("group-1"), "Group", "0 */5 * * *");
-    request.agent_ids = CollectionUpdate::Clear;
-
-    assert_eq!(
-        request_xml(&request),
-        "<modify_agent_group agent_group_id=\"group-1\"><scheduler_cron_time>0 */5 * * *</scheduler_cron_time><name>Group</name><agents/></modify_agent_group>"
-    );
+fn modify_agent_group_membership_empty_updates_are_rejected() {
+    for update in [
+        CollectionUpdate::Clear,
+        CollectionUpdate::Replace(vec![]),
+        CollectionUpdate::replace([]),
+    ] {
+        let mut request = ModifyAgentGroupRequest::new(id("group-1"), "Group", "0 */5 * * *");
+        request.agent_ids = update;
+        let error = request.validate().unwrap_err();
+        assert!(error.to_string().contains("agent_ids"));
+        assert!(request.encode(GmpVersion(22, 8)).is_err());
+    }
 }

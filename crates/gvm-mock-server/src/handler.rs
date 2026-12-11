@@ -2604,6 +2604,12 @@ impl SessionHandler {
                     .then(|| nested_child_ids(cmd, "agents", "agent"))
             })
             .flatten();
+        if new_agent_group_agent_ids
+            .as_ref()
+            .is_some_and(Vec::is_empty)
+        {
+            return error_response(&cmd.name, 400, "No agents provided");
+        }
         let new_icalendar = if resource_type == "schedule" {
             let Some(icalendar) =
                 parse_element_text(raw_xml, "icalendar").filter(|value| !value.trim().is_empty())
@@ -3223,11 +3229,7 @@ impl SessionHandler {
                 r.set_attr("max_delay_seconds", &delay.to_string());
             }
             if let Some(ref agent_ids) = new_agent_group_agent_ids {
-                if agent_ids.is_empty() {
-                    r.remove_attr("agent_ids");
-                } else {
-                    r.set_attr("agent_ids", &agent_ids.join(","));
-                }
+                r.set_attr("agent_ids", &agent_ids.join(","));
             }
             if resource_type == "schedule" {
                 if let Some(ref icalendar) = new_icalendar {
