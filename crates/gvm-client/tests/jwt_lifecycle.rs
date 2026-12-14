@@ -223,3 +223,96 @@ async fn version_and_optional_discovery_do_not_block_pre_auth_flows() {
     client.logout(LogoutRequest::new()).await.unwrap();
     server.shutdown().await;
 }
+
+#[tokio::test]
+async fn renewal_modes_rotate_expired_access_without_changing_connection_state() {
+    for renew in [None, Some(false), Some(true)] {
+        let (server, store) = setup().await;
+        let mut issuer = connect(&server).await;
+        let pair = issue(&mut issuer).await;
+        issuer.logout(LogoutRequest::new()).await.unwrap();
+        let mut client = connect(&server).await;
+        store.advance_token_clock(120);
+        let mut request = rotate(&pair);
+        request.renew = renew;
+        let replacement = client.refresh_token(request).await.unwrap();
+        assert_ne!(replacement.token, pair.token);
+        assert_ne!(replacement.refresh_token, pair.refresh_token);
+        let original_deadline = pair.refresh_token_expiration_time.unwrap();
+        let deadline = replacement.refresh_token_expiration_time.unwrap();
+        if renew == Some(false) {
+            assert_eq!(deadline, original_deadline);
+        } else {
+            assert!(deadline >= original_deadline + 120);
+        }
+        assert_eq!(server.authenticated_session_count(), 0);
+        client
+            .authenticate(AuthenticateRequest::with_token(
+                replacement.token.clone().unwrap(),
+            ))
+            .await
+            .unwrap();
+        let mut request = rotate(&replacement);
+        request.renew = renew;
+        let next = client.refresh_token(request).await.unwrap();
+        assert_ne!(next.token, replacement.token);
+        assert_ne!(next.refresh_token, replacement.refresh_token);
+        assert_eq!(server.authenticated_session_count(), 1);
+        let mut replay = rotate(&pair);
+        replay.renew = renew;
+        assert!(client.refresh_token(replay).await.is_err());
+        assert!(client.refresh_token(rotate(&next)).await.is_err());
+        client.logout(LogoutRequest::new()).await.unwrap();
+        server.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn rotation_without_renewal_expires_at_original_deadline_and_cannot_be_revived() {
+    for renew in [None, Some(false), Some(true)] {
+        let (server, store) = setup().await;
+        let mut client = connect(&server).await;
+        let pair = issue(&mut client).await;
+        store.advance_token_clock(120);
+        let mut request = rotate(&pair);
+        request.renew = renew;
+        let replacement = client.refresh_token(request).await.unwrap();
+        store.advance_token_clock(780);
+        let mut request = rotate(&replacement);
+        request.renew = Some(true);
+        if renew == Some(false) {
+            assert!(client.refresh_token(request).await.is_err());
+        } else {
+            let next = client.refresh_token(request).await.unwrap();
+            store.advance_token_clock(900);
+            let mut request = rotate(&next);
+            request.renew = Some(true);
+            assert!(client.refresh_token(request).await.is_err());
+        }
+        assert_eq!(server.authenticated_session_count(), 1);
+        client.logout(LogoutRequest::new()).await.unwrap();
+        server.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn malformed_renew_is_rejected_without_consuming_the_refresh_token() {
+    let (server, _) = setup().await;
+    let mut client = connect(&server).await;
+    let pair = issue(&mut client).await;
+    for renew in ["", "true", "false", "2"] {
+        let xml = format!("<refresh_token renew=\"{renew}\"><token>{}</token><refresh_token>{}</refresh_token></refresh_token>", pair.token.as_deref().unwrap(), pair.refresh_token.as_deref().unwrap());
+        assert!(
+            matches!(client.call(xml.as_bytes()).await, Err(gvm_client::GvmError::Server { status: 400, message }) if message == "Invalid renew attribute")
+        );
+        assert_eq!(server.authenticated_session_count(), 1);
+    }
+    let mut request = rotate(&pair);
+    request.renew = Some(false);
+    let replacement = client.refresh_token(request).await.unwrap();
+    assert_eq!(
+        replacement.refresh_token_expiration_time,
+        pair.refresh_token_expiration_time
+    );
+    server.shutdown().await;
+}

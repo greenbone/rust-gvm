@@ -560,7 +560,13 @@ impl SessionHandler {
             }
             let access = cmd.child_text("token").unwrap_or_default();
             let refresh = cmd.child_text("refresh_token").unwrap_or_default();
-            return match store.refresh_auth_tokens(access, refresh) {
+            let renew = match cmd.attr("renew") {
+                None => None,
+                Some("0") => Some(false),
+                Some("1") => Some(true),
+                _ => return error_response(&cmd.name, 400, "Invalid renew attribute"),
+            };
+            return match store.refresh_auth_tokens(access, refresh, renew) {
                 Some(pair) => format!("<refresh_token_response status=\"200\" status_text=\"OK\">{pair}</refresh_token_response>").into_bytes(),
                 None => error_response(&cmd.name, 400, "Authentication failed"),
             };

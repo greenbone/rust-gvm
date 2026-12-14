@@ -132,3 +132,21 @@
 - Independent complete crypto deltas reviewed with four independent regression tests; recorded narrow safe-to-deploy delta audits, retaining predecessor exemptions unchanged. JSON delta retains safe-to-run criterion. Refreshed only the existing configured Google/Mozilla import evidence needed for JSON/itoa/zmij trust chains; locked vet succeeds without new trust roots or exemptions.
 - Security verification: Cargo Audit passes (eight informational warnings allowed by unchanged policy); Cargo Deny passes advisories/bans/licenses/sources; Cargo Vet --locked passes. All-feature workspace suite: 1,762 passed, one existing ignored doctest. Upstream JSON all-feature suite: 273 passed, one ignored. Strict all-target/all-feature Clippy and fmt/diff checks passed. Initial local linker/tool-component failures corrected in task tooling, not project configuration. Default-feature rerun: 1,119 passed, one existing ignored doctest.
 - Migration notes explicitly document affected P-521 long-prehash key rotation/history caveat. Full review artifacts and logs preserved at /workspace/reports/jwt-898/security. No API public-interface changes in this follow-up; no rust-gvm-api edits or merge.
+
+
+## 2026-12-14 — issue #904 optional refresh renewal
+
+- Implemented `RefreshTokenRequest.renew: Option<bool>` with constructor omission,
+  typed XML, client docs, and mock dispatch/store/token deadline propagation.
+- Verified live authenticated gvmd main cfa7ecbb2bc4412021004884d2ef22296a963e45:
+  strict 0/1 input, default renewal, expiry rejection before deadline selection.
+- Added all-mode XML/escaping/redaction/validation and clock-advanced client
+  lifecycle tests for rotation, pre-auth/state preservation, replay and expiry.
+- Validation in progress; logs retained outside build outputs in
+  `/workspace/reports/refresh-renew-904/`.
+- Final local verification passed: 1,766 all-feature workspace tests (one existing
+  ignored doctest), focused GMP/client/mock suites, strict all-target/all-feature
+  Clippy, formatting and whitespace checks. Cargo Audit passes with eight existing
+  allowed warnings; locked Cargo Vet passes with unchanged security policy.
+- Independent review found no actionable findings. No live gvmd endpoint used;
+  server contract is source-verified. Preparing PR; API repository untouched.

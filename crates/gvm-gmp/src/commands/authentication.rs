@@ -151,6 +151,9 @@ pub struct RefreshTokenRequest {
     pub token: String,
     /// Current refresh secret.
     pub refresh_token: String,
+    /// Renew the session lifetime (`true`) or preserve its deadline (`false`).
+    /// Omission preserves the server default (renewal on supporting gvmd builds).
+    pub renew: Option<bool>,
 }
 impl RefreshTokenRequest {
     /// Create a rotation request; keep both replacement tokens on success.
@@ -159,6 +162,7 @@ impl RefreshTokenRequest {
         Self {
             token: token.into(),
             refresh_token: refresh_token.into(),
+            renew: None,
         }
     }
 }
@@ -180,6 +184,9 @@ impl GmpRequestCodec for RefreshTokenRequest {
     fn encode(&self, _version: GmpVersion) -> Result<Vec<u8>, GmpRequestError> {
         self.validate()?;
         let mut command = XmlCommand::new("refresh_token");
+        if let Some(renew) = self.renew {
+            command.set_attribute("renew", if renew { "1" } else { "0" });
+        }
         command.add_element("token").set_text(&self.token);
         command
             .add_element("refresh_token")

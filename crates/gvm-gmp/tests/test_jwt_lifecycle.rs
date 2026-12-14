@@ -48,6 +48,35 @@ fn exact_xml_and_validation_are_secret_safe() {
 }
 
 #[test]
+fn renewal_modes_preserve_xml_escaping_validation_and_redaction() {
+    for (renew, attribute) in [
+        (None, ""),
+        (Some(false), " renew=\"0\""),
+        (Some(true), " renew=\"1\""),
+    ] {
+        let mut request = RefreshTokenRequest::new("access<&", "refresh>&");
+        assert_eq!(request.renew, None);
+        request.renew = renew;
+        let expected = format!("<refresh_token{attribute}><token>access&lt;&amp;</token><refresh_token>refresh&gt;&amp;</refresh_token></refresh_token>");
+        for version in [GmpVersion(22, 7), GmpVersion(22, 8)] {
+            assert_eq!(request.encode(version).unwrap(), expected.as_bytes());
+        }
+        assert!(!format!("{request:?}").contains("access<"));
+        assert!(!format!("{request:?}").contains("refresh>"));
+        for value in ["", "secret\0"] {
+            for mut invalid in [
+                RefreshTokenRequest::new(value, "secret"),
+                RefreshTokenRequest::new("secret", value),
+            ] {
+                invalid.renew = renew;
+                let error = invalid.encode(GmpVersion(22, 7)).unwrap_err();
+                assert!(!format!("{error:?} {error} {invalid:?}").contains("secret"));
+            }
+        }
+    }
+}
+
+#[test]
 fn response_pair_expiration_omission_errors_and_redaction() {
     for root in ["authenticate", "refresh_token"] {
         let response = Response::from(format!("<{root}_response status=\"200\" status_text=\"OK\"><token>access-secret</token><refresh_token>refresh-secret</refresh_token><refresh_token_expiration_time>1800000900</refresh_token_expiration_time></{root}_response>").into_bytes());

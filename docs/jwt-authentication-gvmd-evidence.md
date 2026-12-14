@@ -79,7 +79,8 @@ is not an access-token denylist.
 
 SQL rotation locks the login session and re-reads the token before mutation.
 Success consumes the old refresh token and creates a new token in the same
-session, with expiration `now + configured duration`. A retained, consumed token
+session, with expiration `now + configured duration` by default (or the existing
+deadline with `renew="0"`; see the renewal evidence below). A retained, consumed token
 replayed against a non-revoked session causes **revocation of the entire session**,
 including the replacement refresh token. That revocation is committed even though
 the command returns an authentication failure. Unknown, expired unused, or already
@@ -214,7 +215,8 @@ identifiers, not real JWTs. Its single configured user owns all issued tokens;
 there is no multi-user claim/signature/issuer/audience validation. Access lifetime
 is 60 seconds and refresh lifetime is 900 seconds, independent of production
 configuration. `ResourceStore::advance_token_clock(seconds)` advances a local
-clock offset for expiry tests without sleeping. Rotation renews refresh expiry,
+clock offset for expiry tests without sleeping. Rotation renews refresh expiry
+for omitted/true `renew`, or preserves the old deadline for false; it
 consumes history and replay revokes that session. Access tokens survive session
 revocation until their own expiry. Retained consumed/expired refresh history can
 identify a session for idempotent logout. Disconnect only removes connection state.
@@ -238,3 +240,34 @@ Authenticated explicit discovery refines that state to `Supported` or
 command. Legacy password authentication and bare logout remain baseline commands;
 existing `authenticate`/`logout` names cannot establish optional token-mode support.
 Token modes are explicit attempts and retain server build/runtime rejections.
+
+## Optional session renewal
+
+Source rechecked on 2026-12-14 against authenticated `greenbone/gvmd` main
+[`cfa7ecbb2bc4412021004884d2ef22296a963e45`](https://github.com/greenbone/gvmd/commit/cfa7ecbb2bc4412021004884d2ef22296a963e45):
+
+- [`src/gmp_refresh_tokens.c`, lines 118–127](https://github.com/greenbone/gvmd/blob/cfa7ecbb2bc4412021004884d2ef22296a963e45/src/gmp_refresh_tokens.c#L118-L127)
+  accepts only `renew="0"` or `renew="1"`; omission defaults to renewal. Invalid
+  values fail with `400 Invalid renew attribute` before rotation.
+- [`src/manage_sql_auth_tokens.c`, lines 529–540](https://github.com/greenbone/gvmd/blob/cfa7ecbb2bc4412021004884d2ef22296a963e45/src/manage_sql_auth_tokens.c#L529-L540)
+  rejects expired sessions before consuming the old token, then uses
+  `renew ? now + duration : token->expiration_time`. Both modes create a new
+  refresh token; access-token replacement and replay/revocation remain unchanged.
+- [python-gvm #1418](https://github.com/greenbone/python-gvm/pull/1418)
+  corroborates optional `None` omission and boolean `0`/`1` serialization.
+
+`RefreshTokenRequest` now exposes `pub renew: Option<bool>`; the unchanged
+`new(access, refresh)` constructor sets `None`. Set `Some(false)` for background
+rotation without prolonging a session, or `Some(true)` to explicitly renew after
+user activity. Both replacement secrets must still be stored atomically; use
+`refresh_token_expiration_time` from the response, not a locally inferred TTL.
+Struct-literal callers must add `renew: None` (a source compatibility change).
+The typed client accepts the same request and preserves pre-auth and expired-access
+flows without changing connection authentication; logout is unchanged.
+
+This is source evidence, not live gvmd qualification or a first-release claim.
+No new protocol-version gate is introduced. Old builds can ignore the attribute;
+command advertisement alone does not establish attribute support. Deployments
+requiring non-renewal must verify their exact server build supports it. The bounded
+non-cryptographic mock uses its existing 900-second lifetime for true/omitted modes,
+retains the old deadline for false, and rejects malformed attribute values.
