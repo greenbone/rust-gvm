@@ -72,9 +72,9 @@ async fn lifecycle(
     let access = pair.token.ok_or("server omitted access token")?;
     let refresh = pair.refresh_token.ok_or("server omitted refresh token")?;
     client.logout(LogoutRequest::new()).await?; // connection only; does not revoke
-    let rotated = client
-        .refresh_token(RefreshTokenRequest::new(access, refresh))
-        .await?;
+    let mut rotation = RefreshTokenRequest::new(access, refresh);
+    rotation.renew = Some(false); // rotate without extending the refresh-session deadline
+    let rotated = client.refresh_token(rotation).await?;
     let access = rotated.token.ok_or("server omitted access token")?;
     let refresh = rotated
         .refresh_token

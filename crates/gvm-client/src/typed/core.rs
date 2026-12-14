@@ -34,6 +34,8 @@ impl<C: GvmConnection + Send> GmpClient<C> {
         self.execute(request).await
     }
     /// Rotate tokens without changing connection authentication.
+    /// `request.renew` selects session renewal or preservation of its deadline;
+    /// omission keeps the server default. Both tokens rotate in every mode.
     /// # Errors
     /// Preserves validation, transport and server errors.
     pub async fn refresh_token(

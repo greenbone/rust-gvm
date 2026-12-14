@@ -994,7 +994,9 @@ let pair = client.authenticate(login).await?;
 let access = pair.token.ok_or("server omitted access token")?;
 let refresh = pair.refresh_token.ok_or("server omitted refresh token")?;
 client.logout(LogoutRequest::new()).await?; // connection only; does not revoke
-let rotated = client.refresh_token(RefreshTokenRequest::new(access, refresh)).await?;
+let mut rotation = RefreshTokenRequest::new(access, refresh);
+rotation.renew = Some(false); // rotate without extending the refresh-session deadline
+let rotated = client.refresh_token(rotation).await?;
 let access = rotated.token.ok_or("server omitted access token")?;
 let refresh = rotated.refresh_token.ok_or("server omitted refresh token")?;
 // Refresh does not authenticate the connection. Explicit login is separate.
@@ -1009,3 +1011,13 @@ blindly retry a lost refresh response (replay revokes the refresh session).
 `refresh_token_expiration_time` is optional absolute Unix seconds, not a TTL.
 Refresh/token logout allow expired access JWTs; issued access JWTs remain valid
 until expiry after revocation. Disconnect alone never revokes refresh sessions.
+
+`RefreshTokenRequest::new` leaves `renew: None`, omitting the XML attribute and
+retaining gvmd's default renewal. `Some(false)` emits `renew="0"` and preserves
+the existing refresh-session deadline; `Some(true)` emits `renew="1"` and grants
+the configured lifetime from now. All three modes rotate both tokens. Renewal
+cannot revive an expired refresh session. The response expiration remains the
+authoritative deadline. Older builds may ignore the attribute: protocol version
+alone does not establish support (see [source evidence](docs/jwt-authentication-gvmd-evidence.md#optional-session-renewal)).
+Existing constructor callers are unchanged; struct-literal callers must add
+`renew: None` to retain their prior wire behavior.

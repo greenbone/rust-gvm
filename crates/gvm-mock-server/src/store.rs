@@ -2265,12 +2265,17 @@ impl ResourceStore {
         Ok(pair)
     }
 
-    pub(crate) fn refresh_auth_tokens(&self, access: &str, refresh: &str) -> Option<String> {
+    pub(crate) fn refresh_auth_tokens(
+        &self,
+        access: &str,
+        refresh: &str,
+        renew: Option<bool>,
+    ) -> Option<String> {
         self.inner
             .write()
             .expect("store lock poisoned")
             .auth_tokens
-            .rotate(access, refresh)
+            .rotate(access, refresh, renew)
     }
 
     pub(crate) fn revoke_auth_tokens(&self, access: &str, refresh: &str) -> bool {
