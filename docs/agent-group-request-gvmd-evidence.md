@@ -40,16 +40,17 @@ pinned by this repository:
   Therefore those unpatched revisions have no real membership-clear wire form:
   omission preserves and non-empty `<agents>` replaces, while `<agents/>` is a
   successful server no-op.
-- [Upstream gvmd issue #3230](https://github.com/greenbone/gvmd/issues/3230)
-  is implemented by dependency PR
-  [greenbone/gvmd#3251](https://github.com/greenbone/gvmd/pull/3251), based on
-  gvmd revision `9163aa969b74d8ee4d06320fe15d2e685fc7f283`. It preserves empty-element
-  presence separately from omission, treats `NULL` as preserve, and treats a
-  present zero-count list as deleting all `agent_group_agents` rows without
-  entering the COPY path. Its controller synchronization/rollback flow updates
-  the union of old and replacement agents so removed agents lose stale cron
-  configuration. That upstream change must land before this downstream clear
-  support is published or deployed.
+- Current-support correction (#893), checked 2026-12-01: gvmd commit
+  [`548b25a00c99927a6634c97624109b5f069a7498`](https://github.com/greenbone/gvmd/commit/548b25a00c99927a6634c97624109b5f069a7498),
+  present in baseline `5b3f0e12b7bb42b18b5b827c3714faed6589c6d1`, rejects a
+  present agents container with zero accepted agent children using status 400,
+  `No agents provided`
+  ([handler lines 801–808](https://github.com/greenbone/gvmd/blob/5b3f0e12b7bb42b18b5b827c3714faed6589c6d1/src/gmp_agent_groups.c#L801-L808)).
+  Omission preserves membership and a nonempty list replaces it. The historical
+  no-op behavior above is not the current contract. The proposed clearing PR
+  [gvmd#3251](https://github.com/greenbone/gvmd/pull/3251) was closed unmerged;
+  it is neither a prerequisite nor supported behavior. No patched-server clear
+  capability is retained. GMP 22.8 remains the command gate, not a clear gate.
 - The central parser routes `delete_agent_group` through gvmd's common
   deletion path
   ([line 5208](https://github.com/greenbone/gvmd/blob/55e5d4c657c48ce52ee340c2439680418bfe1a4d/src/gmp.c#L5208)).
@@ -60,15 +61,30 @@ mock evidence:
 - request-module tests assert independent exact XML for all six semantic
   operations and verify their metadata and static response types; the external
   `agent_groups_test` sidecar separately covers exact preserve, replacement,
-  and clear XML;
+  and rejection of clear and empty replacement;
 - `gvm-client/tests/canonical_request_foundation.rs` proves every operation is
   rejected on GMP 22.7 with empty transport history;
 - the stateful versioned-client test exercises create, clone, list, detail,
-  modify, clear, and delete through the request-accepting typed facade on GMP
-  22.8, including the exact sent clear command and resulting empty membership;
+  modify, rejected empty updates, and delete through the request-accepting typed
+  facade on GMP 22.8, including empty transport history for invalid updates and
+  unchanged membership;
 - mock-server version-gating tests separately verify 22.7 rejection and 22.8
   acceptance of the encoded wire commands.
 
 The mock is not claimed as real-gvmd interoperability proof. The existing
 post-merge Community E2E dispatch remains the deployed runtime check against
 gvmd; this pinned evidence is reviewable before that main-branch-only gate.
+
+The raw stateful regression covers both `<agents/>` and `<agents></agents>`
+with valid metadata and asserts status 400, exact error text, and unchanged
+readback (membership and metadata), plus omission and nonempty replacement.
+This correction was verified against source and local tests, not a live gvmd.
+
+## Downstream API handoff
+
+[greenbone/rust-gvm-api#782](https://github.com/greenbone/rust-gvm-api/issues/782)
+tracks wording cleanup: keep the API's existing rejection of empty `agentIds`.
+Document omission as preserve, nonempty arrays as replace, and empty arrays as
+unsupported validation errors. Remove clear/deployment promises; never map an
+empty array to omission. Coordinate adoption of the rust-gvm fix and API wording
+in that issue; no API implementation or permission changes are part of #893.
