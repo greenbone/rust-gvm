@@ -3,6 +3,8 @@
 
 //! Ticket command builders.
 
+use std::str::FromStr;
+
 use gvm_protocol::{Request, XmlCommand};
 
 use crate::common::{add_filter_attrs, add_text_element, bool_str, set_optional_bool_attr};
@@ -46,6 +48,14 @@ impl TryFrom<&str> for TicketOpenNote {
     type Error = TicketOpenNoteError;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
+        value.parse()
+    }
+}
+
+impl FromStr for TicketOpenNote {
+    type Err = TicketOpenNoteError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         Self::new(value)
     }
 }

@@ -10,6 +10,25 @@ use gvm_gmp::commands::tickets::*;
 use gvm_gmp::TicketStatus;
 
 #[test]
+fn ticket_open_note_parsing_matches_try_from() {
+    let value = " Investigate ";
+    let parsed = value.parse::<TicketOpenNote>().expect("non-empty note");
+    assert_eq!(parsed.as_str(), value);
+    assert_eq!(TicketOpenNote::try_from(value), Ok(parsed));
+
+    for value in ["", " \t"] {
+        assert_eq!(
+            value.parse::<TicketOpenNote>(),
+            Err(TicketOpenNoteError::Empty)
+        );
+        assert_eq!(
+            TicketOpenNote::try_from(value),
+            Err(TicketOpenNoteError::Empty)
+        );
+    }
+}
+
+#[test]
 fn test_create_ticket_basic() {
     assert_eq!(
         xml(create_ticket(
