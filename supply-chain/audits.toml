@@ -97,11 +97,29 @@ criteria = "safe-to-deploy"
 delta = "5.0.0 -> 5.1.0"
 notes = "Reviewed complete published crate delta: IFMA lazy-negation underflow fix for RUSTSEC-2026-0620, point validation, half-width and variable-time triple-scalar APIs, NAF and field-arithmetic refactoring, SIMD dispatch, dependencies, and unchanged build behavior. Independently recomputed new u32/u64 basepoint constants and odd multiples. Upstream AVX512 suite (134 tests), serial/u32 triple-scalar tests (7), and dedicated IFMA regressions (2) passed. No new raw unsafe blocks or ambient capabilities; production dependencies and MSRV unchanged. No deployment-security regression identified. This delta relies on the existing 5.0.0 baseline exemption, not a new full baseline audit."
 
+[[audits.ecdsa]]
+who = "Agent: b02-agent-035"
+criteria = "safe-to-deploy"
+delta = "0.17.0 -> 0.17.1"
+notes = "Full published delta independently reviewed, including source, manifests, tests and packaged lock changes. Corrects message-digest conversion to leftmost order bits consistently for signing, verification and recovery, preserving affine X-coordinate conversion and RFC6979 nonce semantics. Unicode signature parsing now rejects non-boundary splits without panicking. No new unsafe or ambient capabilities. Four independent regression checks cover fixed-nonce scalar against the equation, long-prehash signing/verification/recovery, Unicode rejection and little-endian secret padding. Existing baseline trust is retained, not recertified. Deployment requires key rotation before further signing if affected deterministic prehashes of at least 66 bytes were ever used or cannot be excluded; historical long-prehash signatures may no longer verify. Ordinary unpadded SHA512-only signing is unaffected. This is a delta review, not an independent audit of curve arithmetic."
+
+[[audits.elliptic-curve]]
+who = "Agent: b02-agent-035"
+criteria = "safe-to-deploy"
+delta = "0.14.1 -> 0.14.3"
+notes = "Full published delta independently reviewed. Short secret-key slices are padded at the most-significant end for the curve endianness; bounds and Zeroizing buffer are preserved, big-endian behavior unchanged. Independent little-endian scalar regression passed. Remaining source changes are documentation; minimum crypto-bigint is raised to 0.7.8, already satisfied by the existing application lock. No new unsafe, I/O or build behavior. Packaged development locks do not govern downstream resolution. Existing predecessor exemption is unchanged."
+
 [[audits.num-bigint]]
 who = "Thoth"
 criteria = "safe-to-deploy"
 delta = "0.4.6 -> 0.5.1"
 notes = "Reviewed the complete source delta through the 0.4.7 and 0.5.x changes: inline small-value storage, radix/division and arithmetic updates, split rand integrations, and the 0.5.1 Burnikel-Ziegler regression fix. The new mutable-byte-slice conversion is bounded by the preallocated BigDigit capacity; existing add/sub intrinsics retain their safety conditions, and no ambient capabilities were added."
+
+[[audits.p521]]
+who = "Agent: b02-agent-035"
+criteria = "safe-to-deploy"
+delta = "0.14.0 -> 0.14.1"
+notes = "Full published delta independently reviewed. Enforces patched ecdsa and elliptic-curve minima; array swap refactor preserves public index behavior. All fifteen digest-vector edits remove exactly two incorrect leading padding bytes from SHA512 digests. Documentation/import/benchmark changes add no runtime capability. Independent long-prehash and fixed-nonce equation regressions passed. MSRV 1.87 remains below this workspace minimum. This delta relies on the existing predecessor trust and does not certify underlying unaudited arithmetic. See the ecdsa delta audit for required key-history assessment and rotation before signing with keys used for affected long prehashes."
 
 [[audits.pageant]]
 who = "Thoth"
@@ -264,6 +282,12 @@ who = "Thoth"
 criteria = "safe-to-run"
 delta = "1.0.140 -> 1.0.154"
 notes = "Reviewed the complete source delta for safe-to-run: switches to serde_core and zmij, supports preserve_order without std, optimizes string escaping, adds an explicitly unsafe RawValue constructor, and fixes numeric and UTF-8 edge cases. Its build script only reads Cargo target metadata and emits cfgs; runtime I/O remains caller-directed, with no filesystem, network, process, or installation capability added."
+
+[[audits.serde_json]]
+who = "Agent: b02-agent-035"
+criteria = "safe-to-run"
+delta = "1.0.154 -> 1.0.157"
+notes = "Reviewed the complete published-crate delta: validates borrowed/owned RawValue input and rejects nested raw-value tokens with an iterative parser, preserves UTF-8 boundaries in bool map-key errors, tightens arbitrary-precision float round trips, and buffers whole serializer writes for Value Display. The existing unsafe string/RawValue representation conversions retain their validation and UTF-8 invariants. The build script newly writes two fixed generated Rust modules under Cargo OUT_DIR using the package patch version; it adds no network, process execution, or installation behavior. Runtime I/O remains caller-directed. Includes upstream regression coverage for fake raw values, nested raw values, multibyte map keys, and Display buffer boundaries. This delta retains the existing safe-to-run criterion rather than asserting a full safe-to-deploy audit of the baseline."
 
 [[audits.sha2]]
 who = "Thoth"

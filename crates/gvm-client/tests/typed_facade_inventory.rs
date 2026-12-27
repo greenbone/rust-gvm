@@ -12,6 +12,8 @@ const INTEGRATION_COVERED: &[&str] = &[
     "verify_active_directory_credential",
     "get_version",
     "authenticate",
+    "refresh_token",
+    "logout",
     "get_agents",
     "get_agent_inventory_token",
     "get_agent",
@@ -396,6 +398,7 @@ fn typed_methods() -> Vec<TypedMethod> {
 fn normalized_integration_sources() -> String {
     [
         include_str!("agent_inventory_token.rs"),
+        include_str!("jwt_lifecycle.rs"),
         include_str!("audit_integration.rs"),
         include_str!("client_integration.rs"),
         include_str!("report_config_integration.rs"),
@@ -416,7 +419,7 @@ fn normalized_integration_sources() -> String {
 #[test]
 fn every_public_typed_helper_has_exactly_one_enforced_classification() {
     let public = public_typed_methods();
-    assert_eq!(public.len(), 270);
+    assert_eq!(public.len(), 272);
     let mut classified = BTreeSet::new();
 
     for (class, methods) in [
@@ -445,7 +448,7 @@ fn every_public_typed_helper_has_exactly_one_enforced_classification() {
 #[test]
 fn execution_paths_preserve_the_typed_facade_contract() {
     let methods = typed_methods();
-    assert_eq!(methods.len(), 270);
+    assert_eq!(methods.len(), 272);
 
     let mut execute_helpers = BTreeSet::new();
     let mut raw_helpers = BTreeSet::new();
@@ -500,7 +503,7 @@ fn execution_paths_preserve_the_typed_facade_contract() {
         }
     }
 
-    assert_eq!(execute_helpers.len(), 267);
+    assert_eq!(execute_helpers.len(), 269);
     assert_eq!(
         raw_helpers,
         FROZEN_TICKET_HELPERS.map(str::to_string).into()
