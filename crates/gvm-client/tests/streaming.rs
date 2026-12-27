@@ -310,6 +310,10 @@ impl GvmConnection for TestConnection {
         })
     }
 
+    fn invalidate(&mut self) {
+        self.invalidate_stream();
+    }
+
     fn is_connected(&self) -> bool {
         self.connected
     }

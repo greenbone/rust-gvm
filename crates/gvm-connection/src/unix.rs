@@ -229,6 +229,10 @@ impl GvmConnection for UnixSocketConnection {
         }
     }
 
+    fn invalidate(&mut self) {
+        self.invalidate_connection();
+    }
+
     fn is_connected(&self) -> bool {
         self.stream.is_some()
     }
@@ -281,7 +285,7 @@ impl GvmStreamingConnection for UnixSocketConnection {
     }
 
     fn invalidate_stream(&mut self) {
-        self.invalidate_connection();
+        self.invalidate();
     }
 }
 

@@ -58,6 +58,11 @@ impl GvmConnection for ScriptedConnection {
         })
     }
 
+    fn invalidate(&mut self) {
+        self.connected = false;
+        self.responses.clear();
+    }
+
     fn is_connected(&self) -> bool {
         self.connected
     }

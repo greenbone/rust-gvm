@@ -408,6 +408,10 @@ impl GvmConnection for TlsConnection {
         }
     }
 
+    fn invalidate(&mut self) {
+        self.invalidate_connection();
+    }
+
     fn is_connected(&self) -> bool {
         self.stream.is_some()
     }
@@ -460,7 +464,7 @@ impl GvmStreamingConnection for TlsConnection {
     }
 
     fn invalidate_stream(&mut self) {
-        self.invalidate_connection();
+        self.invalidate();
     }
 }
 

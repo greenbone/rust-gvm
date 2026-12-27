@@ -856,6 +856,10 @@ impl GvmConnection for SshConnection {
         }
     }
 
+    fn invalidate(&mut self) {
+        self.invalidate_connection();
+    }
+
     fn is_connected(&self) -> bool {
         self.session.is_some() && self.channel.is_some()
     }
@@ -929,7 +933,7 @@ impl GvmStreamingConnection for SshConnection {
     }
 
     fn invalidate_stream(&mut self) {
-        self.invalidate_connection();
+        self.invalidate();
     }
 }
 

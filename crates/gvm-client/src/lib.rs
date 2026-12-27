@@ -217,6 +217,21 @@ where
     }
 }
 
+// A cancelled send may have written part or all of the request. Keep the
+// guard armed until the transport has consumed an entire response frame.
+struct BufferedExchange<'a, C: GvmConnection> {
+    connection: &'a mut C,
+    complete: bool,
+}
+
+impl<C: GvmConnection> Drop for BufferedExchange<'_, C> {
+    fn drop(&mut self) {
+        if !self.complete {
+            self.connection.invalidate();
+        }
+    }
+}
+
 impl<C: GvmConnection> GmpClient<C> {
     /// Connect, negotiate GMP version, and construct a client.
     ///
@@ -366,6 +381,9 @@ impl<C: GvmConnection> GmpClient<C> {
 
     /// Send a request and return the raw parsed response.
     ///
+    /// If this future is dropped after transmission starts but before a full
+    /// response is consumed, the transport is invalidated and must reconnect.
+    ///
     /// # Errors
     /// Returns an error if request transmission or response parsing fails.
     pub async fn send<R: Request>(&mut self, request: R) -> Result<Response, GvmError> {
@@ -389,6 +407,8 @@ impl<C: GvmConnection> GmpClient<C> {
     /// encoded-root support gate until their resource family is converted.
     /// Valid non-success GMP responses are normalized to [`GvmError::Server`];
     /// malformed or uninterpretable responses remain [`GvmError::Parse`].
+    /// As with [`Self::send`], cancelling an incomplete exchange invalidates
+    /// the transport.
     ///
     /// The request's associated response type is enforced at compile time:
     ///
@@ -547,8 +567,14 @@ impl<C: GvmConnection> GmpClient<C> {
         request_bytes: Vec<u8>,
         wire_trace: Option<&dyn WireTrace>,
     ) -> Result<Response, GvmError> {
-        Self::send_request_bytes(connection, &request_bytes, wire_trace).await?;
-        let bytes = connection.read().await?;
+        emit_wire_trace(wire_trace, WireTraceDirection::Request, &request_bytes);
+        let mut exchange = BufferedExchange {
+            connection,
+            complete: false,
+        };
+        exchange.connection.send(&request_bytes).await?;
+        let bytes = exchange.connection.read().await?;
+        exchange.complete = true;
         emit_wire_trace(wire_trace, WireTraceDirection::Response, &bytes);
         Ok(Response::new(bytes))
     }
@@ -1247,6 +1273,9 @@ impl<C: GvmConnection> GmpVersioned<C> {
 
     /// Send a request and return the raw parsed response.
     ///
+    /// If this future is dropped after transmission starts but before a full
+    /// response is consumed, the transport is invalidated and must reconnect.
+    ///
     /// # Errors
     /// Returns an error if request transmission or response parsing fails.
     pub async fn send<R: Request>(&mut self, request: R) -> Result<Response, GvmError> {
@@ -1782,6 +1811,11 @@ mod tests {
                     "scripted response exhausted",
                 ))
             })
+        }
+
+        fn invalidate(&mut self) {
+            self.connected = false;
+            self.responses.clear();
         }
 
         fn is_connected(&self) -> bool {

@@ -46,6 +46,13 @@ pub trait GvmConnection: Send + Sync {
     /// or the stream closes before a full response is received.
     async fn read(&mut self) -> crate::Result<Vec<u8>>;
 
+    /// Immediately discard the active session and any buffered response bytes.
+    ///
+    /// The client may call this synchronously when an in-flight exchange is
+    /// dropped. This must be idempotent and leave the transport disconnected
+    /// until a new connection is established; it must not wait for the peer.
+    fn invalidate(&mut self);
+
     /// Check if currently connected.
     fn is_connected(&self) -> bool;
 }
