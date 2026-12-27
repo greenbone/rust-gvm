@@ -41,6 +41,7 @@
     clippy::useless_format
 )]
 
+mod auth_tokens;
 pub mod builder;
 pub mod command_parser;
 pub mod fault;

@@ -47,16 +47,26 @@ pub struct CommandCapability {
 }
 
 impl CommandCapability {
-    /// Return whether this command is available in the negotiated GMP version.
+    /// Return whether version policy alone permits this command without further
+    /// availability uncertainty. This is not a runtime or authorization guarantee.
     #[must_use]
     pub fn available_in(self, version: GmpVersion) -> bool {
-        !self.requires_help_discovery && self.min_version.is_none_or(|minimum| version >= minimum)
+        !self.requires_help_discovery
+            && !self.optional_pre_auth_discovery()
+            && self.min_version.is_none_or(|minimum| version >= minimum)
+    }
+
+    /// Optional JWT commands may be attempted before authentication without help.
+    /// A protocol version alone does not establish build/runtime availability.
+    #[must_use]
+    pub fn optional_pre_auth_discovery(self) -> bool {
+        self.name == "refresh_token"
     }
 
     /// Return whether the negotiated version permits attempting this command.
     ///
     /// A `true` result is not proof of availability when
-    /// [`Self::requires_help_discovery`] is set.
+    /// [`Self::requires_help_discovery`] or [`Self::optional_pre_auth_discovery`] applies.
     #[must_use]
     pub fn permitted_in(self, version: GmpVersion) -> bool {
         self.min_version.is_none_or(|minimum| version >= minimum)
@@ -214,6 +224,7 @@ command_capabilities! {
     ("get_vulns", Stateful, None, PinnedSchema),
     ("get_web_application_targets", Stateful, Some(GmpVersion(22, 8)), PinnedSchema),
     ("help", Fixture, None, PinnedSchema),
+    ("logout", Stateful, None, PublicSourceOnly),
     ("modify_agent", Stateful, Some(GmpVersion(22, 8)), PinnedSchema),
     ("modify_agent_control_scan_config", Stateful, Some(GmpVersion(22, 8)), PinnedSchema),
     ("modify_agent_group", Stateful, Some(GmpVersion(22, 8)), PinnedSchema),
@@ -246,6 +257,7 @@ command_capabilities! {
     ("modify_user", Stateful, None, PinnedSchema),
     ("modify_web_application_target", Stateful, Some(GmpVersion(22, 8)), PinnedSchema),
     ("move_task", EchoOnly, None, PinnedSchema),
+    ("refresh_token", Stateful, Some(GmpVersion(22, 7)), PublicSourceOnly),
     ("restore", Stateful, None, PinnedSchema),
     ("resume_task", Stateful, None, PinnedSchema),
     ("run_wizard", Stateful, None, PinnedSchema),
@@ -365,7 +377,11 @@ mod tests {
 
         assert_eq!(
             exceptions,
-            vec![("get_agent_inventory_token", GvmdEvidence::PublicSourceOnly)]
+            vec![
+                ("get_agent_inventory_token", GvmdEvidence::PublicSourceOnly),
+                ("logout", GvmdEvidence::PublicSourceOnly),
+                ("refresh_token", GvmdEvidence::PublicSourceOnly)
+            ]
         );
     }
 }

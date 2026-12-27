@@ -88,7 +88,7 @@ pub use audit_report::{
     GetAuditReportResponse, ReportFilter, ReportFilterKeyword, ReportPage, ReportSort,
     StructuredReportResourceCounts, StructuredReportTarget, StructuredReportTask,
 };
-pub use auth::AuthenticateResponse;
+pub use auth::{AuthenticateResponse, LogoutResponse, RefreshTokenResponse};
 pub use common::{
     ActionResponse, CountInfo, EntityMeta, Epss, EpssCve, EpssSelection, GmpServerErrorKind,
     NamedEntity, NvtReference, NvtReferenceEntry, Owner, ParseError,

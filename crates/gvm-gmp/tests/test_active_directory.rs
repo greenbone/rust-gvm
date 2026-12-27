@@ -80,16 +80,19 @@ fn complete_request_serializes_all_controls_and_escaped_dns() {
 
 #[test]
 fn validation_rejects_invalid_limits_empty_selectors_and_task_dependencies() {
-    for limit in [0, 1001, u32::MAX] {
+    for limit in [0, 10_001, u32::MAX] {
         let mut req = request();
         req.max_results = Some(limit);
         assert!(req.validate().is_err());
         assert!(req.encode(GmpVersion(22, 8)).is_err());
     }
-    for limit in [1, 1000] {
+    for limit in [1, 1000, 1001, 10_000] {
         let mut req = request();
         req.max_results = Some(limit);
         assert!(req.validate().is_ok());
+        assert_eq!(xml(&req), format!(
+            "<get_active_directory_objects credential_id=\"ad-credential\" max_results=\"{limit}\"/>"
+        ));
     }
     let mut req = request();
     req.tasks = Some(true);
