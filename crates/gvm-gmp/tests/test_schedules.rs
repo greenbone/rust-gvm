@@ -30,7 +30,7 @@ fn create_schedule_with_complete_request() {
 
     assert_eq!(
         xml(&request),
-        "<create_schedule><name>daily-scan</name><comment>run daily</comment><icalendar>BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR</icalendar><timezone>UTC</timezone></create_schedule>"
+        "<create_schedule><name>daily-scan</name><comment>run daily</comment><icalendar>BEGIN:VCALENDAR&#13;\nVERSION:2.0&#13;\nEND:VCALENDAR</icalendar><timezone>UTC</timezone></create_schedule>"
     );
 }
 
@@ -57,7 +57,7 @@ fn schedule_lifecycle_requests_have_exact_xml() {
     modify.timezone = Some("Europe/Berlin".into());
     assert_eq!(
         xml(&modify),
-        "<modify_schedule schedule_id=\"sc1\"><name>updated</name><icalendar>BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR</icalendar><timezone>Europe/Berlin</timezone></modify_schedule>"
+        "<modify_schedule schedule_id=\"sc1\"><name>updated</name><icalendar>BEGIN:VCALENDAR&#13;\nVERSION:2.0&#13;\nEND:VCALENDAR</icalendar><timezone>Europe/Berlin</timezone></modify_schedule>"
     );
     assert_eq!(
         xml(&DeleteScheduleRequest::new(id("sc1"), false)),
