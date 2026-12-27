@@ -1917,6 +1917,35 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn aggregate_resource_type_validation_prevents_transport() {
+        use gvm_gmp::commands::aggregates::{GetAggregatesRequest, GetLegacyAggregatesRequest};
+        use gvm_gmp::GmpRequestError;
+
+        let connection = ScriptedConnection::new([version_response("22.8")]);
+        let sent = connection.sent();
+        let mut client = GmpClient::connect(connection).await.expect("negotiate GMP");
+        let resource_id = gvm_gmp::EntityId::new("task-1").expect("valid ID");
+        let mut current = GetAggregatesRequest::new("9types");
+        current.resource_id = Some(resource_id.clone());
+        let mut legacy = GetLegacyAggregatesRequest::new("9types");
+        legacy.resource_id = Some(resource_id);
+
+        for result in [client.execute(current).await, client.execute(legacy).await] {
+            assert!(matches!(
+                result,
+                Err(GvmError::Request(GmpRequestError::InvalidCombination {
+                    fields: ["resource_type", "resource_id"],
+                    ..
+                }))
+            ));
+        }
+        assert_eq!(
+            sent.lock().expect("sent lock").as_slice(),
+            [b"<get_version/>"]
+        );
+    }
+
     fn event_text(event: &WireTraceEvent) -> String {
         String::from_utf8(event.bytes.clone()).expect("trace event is utf-8")
     }
