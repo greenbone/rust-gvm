@@ -147,18 +147,20 @@ impl Response {
                     };
 
                     for attr in e.attributes().flatten() {
-                        match attr.key.as_ref() {
+                        let field = match attr.key.as_ref() {
                             "status" => {
                                 header.status_code = attr.value.parse::<u16>().ok();
+                                continue;
                             }
-                            "status_text" => {
-                                header.status_text = Some(attr.value.into_owned());
-                            }
-                            "id" => {
-                                header.id = Some(attr.value.into_owned());
-                            }
-                            _ => {}
-                        }
+                            "status_text" => &mut header.status_text,
+                            "id" => &mut header.id,
+                            _ => continue,
+                        };
+
+                        let Ok(value) = attr.normalized_value(XmlVersion::Implicit1_0) else {
+                            return ParsedHeader::default();
+                        };
+                        *field = Some(value.into_owned());
                     }
 
                     return header;
@@ -328,6 +330,40 @@ mod tests {
     fn test_status_text() {
         let resp = Response::from(r#"<get_tasks_response status="200" status_text="OK"/>"#);
         assert_eq!(resp.status_text(), Some("OK".to_string()));
+    }
+
+    #[test]
+    fn response_header_normalizes_xml_attribute_values() {
+        let response = Response::from(concat!(
+            r#"<create_task_response status="400" status_text="A &amp; B: &#65; &#x42;"#,
+            "\r\n",
+            r#"next" id="a&lt;b&#45;c&#x2D;d&#9;e"/>"#,
+        ));
+
+        let message = "A & B: A B next";
+        assert_eq!(response.status_text().as_deref(), Some(message));
+        assert_eq!(response.id().as_deref(), Some("a<b-c-d\te"));
+        assert!(matches!(
+            response.raise_for_status(),
+            Err(ProtocolError::ServerError { status: 400, message: error_message })
+                if error_message == message
+        ));
+    }
+
+    #[test]
+    fn response_header_defaults_on_attribute_decoding_error() {
+        for xml in [
+            r#"<create_task_response status="201" status_text="&undefined;" id="task-1"/>"#,
+            r#"<create_task_response status="201" status_text="Created" id="&undefined;"/>"#,
+        ] {
+            let response = Response::from(xml);
+
+            assert_eq!(response.status_code(), None);
+            assert_eq!(response.status_text(), None);
+            assert_eq!(response.root_element_name(), None);
+            assert_eq!(response.id(), None);
+            assert!(!response.is_success());
+        }
     }
 
     #[test]
