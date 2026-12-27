@@ -166,6 +166,20 @@ async fn verified_tls_round_trip_and_reconnect() {
 }
 
 #[tokio::test]
+async fn zero_read_buffer_size_still_reads_tls_response() {
+    let server = start_tls(None).await;
+    let mut config = config_for(&server);
+    config.read_buffer_size = 0;
+    let mut connection = TlsConnection::new(config);
+
+    connection.connect().await.unwrap();
+    let response = get_version(&mut connection).await;
+    assert_eq!(response.child_text("version").as_deref(), Some("22.5"));
+    assert!(connection.is_connected());
+    server.shutdown().await;
+}
+
+#[tokio::test]
 async fn verified_tls_streaming_chunks_complete_and_leave_connection_reusable() {
     let server = match MockGmpServer::builder()
         .mode(ServerMode::Stateful)

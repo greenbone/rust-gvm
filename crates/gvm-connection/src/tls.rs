@@ -92,7 +92,7 @@ pub struct TlsConfig {
     pub server_name: String,
     /// Operation timeout; also the default idle timeout for streamed reads.
     pub timeout: Duration,
-    /// Read buffer size in bytes.
+    /// Read buffer size in bytes (zero is treated as one byte).
     pub read_buffer_size: usize,
     /// Maximum XML response size in bytes before aborting the read.
     pub max_response_bytes: Option<usize>,
@@ -362,7 +362,7 @@ impl GvmConnection for TlsConnection {
             debug_assert!(self.pending_read.is_empty());
         }
 
-        let mut buffer = vec![0_u8; self.config.read_buffer_size];
+        let mut buffer = vec![0_u8; self.config.read_buffer_size.max(1)];
         let response_deadline = tokio::time::Instant::now() + self.config.timeout;
 
         loop {
