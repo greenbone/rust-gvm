@@ -19,7 +19,7 @@ pub enum GvmError {
     #[error("connection error: {0}")]
     Connection(#[source] ConnectionError),
 
-    /// Incremental XML response framing failed.
+    /// Request serialization or incremental XML response framing failed.
     #[error("protocol error: {0}")]
     Protocol(#[source] ProtocolError),
 

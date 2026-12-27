@@ -18,6 +18,7 @@ pub mod error;
 pub mod request;
 pub mod response;
 pub mod xml_command;
+mod xml_name;
 pub mod xml_reader;
 
 pub use error::ProtocolError;

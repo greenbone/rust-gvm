@@ -8,8 +8,16 @@
 use std::collections::BTreeMap;
 
 use crate::request::Request;
+use crate::xml_name::is_xml_name;
+use crate::ProtocolError;
 
 /// A builder for GMP XML commands.
+///
+/// Element names and attribute keys are checked at serialization, including
+/// those on nested elements. Use [`Self::try_to_bytes`] for caller-supplied names:
+/// the legacy [`Request::to_bytes`] method panics if a name is invalid.
+/// XML namespace bindings are not checked.
+///
 ///
 /// # Example
 /// ```ignore
@@ -142,6 +150,41 @@ impl XmlCommand {
     pub fn has_children(&self) -> bool {
         !self.children.is_empty()
     }
+
+    /// Serialize this command after validating all element names and attribute keys.
+    ///
+    /// # Errors
+    /// Returns [`ProtocolError::InvalidState`] if a structural name is not an
+    /// XML 1.0 Name. No bytes are produced in that case.
+    pub fn try_to_bytes(&self) -> Result<Vec<u8>, ProtocolError> {
+        validate_names(&self.name, &self.attributes)?;
+        for child in &self.children {
+            child.validate_names()?;
+        }
+
+        let mut buf = String::with_capacity(256);
+        buf.push('<');
+        buf.push_str(&self.name);
+        for (k, v) in &self.attributes {
+            buf.push(' ');
+            buf.push_str(k);
+            buf.push_str("=\"");
+            xml_escape_into(&mut buf, v, XmlValueContext::Attribute);
+            buf.push('"');
+        }
+        if self.children.is_empty() {
+            buf.push_str("/>");
+        } else {
+            buf.push('>');
+            for child in &self.children {
+                child.write_to(&mut buf);
+            }
+            buf.push_str("</");
+            buf.push_str(&self.name);
+            buf.push('>');
+        }
+        Ok(buf.into_bytes())
+    }
 }
 
 impl XmlElement {
@@ -183,6 +226,14 @@ impl XmlElement {
         self
     }
 
+    fn validate_names(&self) -> Result<(), ProtocolError> {
+        validate_names(&self.name, &self.attributes)?;
+        for child in &self.children {
+            child.validate_names()?;
+        }
+        Ok(())
+    }
+
     fn write_to(&self, buf: &mut String) {
         buf.push('<');
         buf.push_str(&self.name);
@@ -212,29 +263,26 @@ impl XmlElement {
 
 impl Request for XmlCommand {
     fn to_bytes(&self) -> Vec<u8> {
-        let mut buf = String::with_capacity(256);
-        buf.push('<');
-        buf.push_str(&self.name);
-        for (k, v) in &self.attributes {
-            buf.push(' ');
-            buf.push_str(k);
-            buf.push_str("=\"");
-            xml_escape_into(&mut buf, v, XmlValueContext::Attribute);
-            buf.push('"');
-        }
-        if self.children.is_empty() {
-            buf.push_str("/>");
-        } else {
-            buf.push('>');
-            for child in &self.children {
-                child.write_to(&mut buf);
-            }
-            buf.push_str("</");
-            buf.push_str(&self.name);
-            buf.push('>');
-        }
-        buf.into_bytes()
+        self.try_to_bytes().expect("invalid XML command structure")
     }
+
+    fn try_to_bytes(&self) -> Result<Vec<u8>, ProtocolError> {
+        Self::try_to_bytes(self)
+    }
+}
+
+fn validate_names(name: &str, attributes: &BTreeMap<String, String>) -> Result<(), ProtocolError> {
+    if !is_xml_name(name) {
+        return Err(ProtocolError::InvalidState(
+            "invalid XML element name".into(),
+        ));
+    }
+    if attributes.keys().any(|key| !is_xml_name(key)) {
+        return Err(ProtocolError::InvalidState(
+            "invalid XML attribute key".into(),
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -266,7 +314,7 @@ mod tests {
     use proptest::prelude::*;
     use quick_xml::{events::Event, Reader, XmlVersion};
 
-    use crate::resolve_xml_reference;
+    use crate::{resolve_xml_reference, StreamingXmlEvent, StreamingXmlReader};
 
     // CMD-001
     #[test]
@@ -489,7 +537,91 @@ mod tests {
         assert!(xml.contains("<pref2>val2</pref2>"));
     }
 
+    #[test]
+    fn invalid_names_are_rejected_at_every_structural_level() {
+        for name in ["", "two words", "quote\"here", "1item", "\u{b7}name"] {
+            let bad_root = XmlCommand::new(name);
+            let bad_root_key = XmlCommand::new("root").attribute(name, "value");
+            let bad_child = XmlCommand::new("root").child_with_text(name, "value");
+            let mut bad_child_key = XmlCommand::new("root");
+            bad_child_key
+                .add_element("child")
+                .add_child("nested")
+                .set_attribute(name, "value");
+            let mut bad_nested_child = XmlCommand::new("root");
+            bad_nested_child
+                .add_element("child")
+                .add_child_with_text(name, "value");
+
+            for command in [
+                bad_root,
+                bad_root_key,
+                bad_child,
+                bad_child_key,
+                bad_nested_child,
+            ] {
+                assert!(matches!(
+                    command.try_to_bytes(),
+                    Err(ProtocolError::InvalidState(_))
+                ));
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid XML command structure")]
+    fn legacy_to_bytes_rejects_invalid_structure() {
+        XmlCommand::new("two words").to_bytes();
+    }
+
+    #[test]
+    fn valid_xml_names_keep_their_original_spelling() {
+        let cmd = XmlCommand::new("p:_root1")
+            .attribute("xmlns:p", "urn:example")
+            .child_with_attr("café.測試-2", "p:a\u{0301}\u{b7}b", "value");
+        assert_eq!(
+            cmd.try_to_bytes().unwrap(),
+            "<p:_root1 xmlns:p=\"urn:example\"><café.測試-2 p:a\u{0301}\u{b7}b=\"value\"/></p:_root1>"
+                .as_bytes()
+        );
+    }
+
     proptest! {
+        #[test]
+        fn accepted_names_round_trip_as_structure(
+            (name, known_valid) in prop_oneof![
+                any::<String>().prop_map(|name| (name, false)),
+                "[A-Za-z_é測𐀀][A-Za-z_é測𐀀0-9.·-]{0,20}"
+                    .prop_map(|name| (name, true)),
+            ],
+        ) {
+            let cmd = XmlCommand::new(&name)
+                .attribute(&name, "root value")
+                .child_with_attr(&name, &name, "child value");
+            let result = cmd.try_to_bytes();
+            prop_assert!(!known_valid || result.is_ok());
+            if let Ok(bytes) = result {
+                let mut reader = StreamingXmlReader::new();
+                let (consumed, events) = reader.feed_frame_events(&bytes).unwrap();
+                prop_assert_eq!(consumed, bytes.len());
+                prop_assert!(reader.is_complete());
+
+                let [
+                    StreamingXmlEvent::Start { element: root, depth: 1 },
+                    StreamingXmlEvent::Empty { element: child, depth: 2 },
+                    StreamingXmlEvent::End { name: end_name, depth: 1 },
+                ] = events.as_slice() else {
+                    return Err(TestCaseError::fail("expected exactly one root and child"));
+                };
+                prop_assert_eq!(&root.name, &name);
+                prop_assert_eq!(&child.name, &name);
+                prop_assert_eq!(end_name, &name);
+                prop_assert_eq!(&root.attributes, &[(name.clone(), "root value".into())]);
+                prop_assert_eq!(&child.attributes, &[(name, "child value".into())]);
+            }
+        }
+
+
         #[test]
         fn xml_escape_output_stays_parseable(input in any::<String>()) {
             let xml = String::from_utf8(

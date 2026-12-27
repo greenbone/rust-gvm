@@ -1140,8 +1140,7 @@ fn validate_xml_chars(data: &str) -> Result<(), ProtocolError> {
 }
 
 fn validate_name(name: &str) -> Result<(), ProtocolError> {
-    let mut characters = name.chars();
-    if !characters.next().is_some_and(is_xml_name_start) || !characters.all(is_xml_name_character) {
+    if !crate::xml_name::is_xml_name(name) {
         return Err(xml_parse_error("invalid XML name"));
     }
     Ok(())
@@ -1156,21 +1155,6 @@ fn is_xml_char(character: char) -> bool {
         character,
         '\u{9}' | '\u{A}' | '\u{D}' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}'
     )
-}
-
-fn is_xml_name_start(character: char) -> bool {
-    matches!(
-        character,
-        ':' | 'A'..='Z' | '_' | 'a'..='z' | '\u{C0}'..='\u{D6}' | '\u{D8}'..='\u{F6}' | '\u{F8}'..='\u{2FF}' | '\u{370}'..='\u{37D}' | '\u{37F}'..='\u{1FFF}' | '\u{200C}'..='\u{200D}' | '\u{2070}'..='\u{218F}' | '\u{2C00}'..='\u{2FEF}' | '\u{3001}'..='\u{D7FF}' | '\u{F900}'..='\u{FDCF}' | '\u{FDF0}'..='\u{FFFD}' | '\u{10000}'..='\u{EFFFF}'
-    )
-}
-
-fn is_xml_name_character(character: char) -> bool {
-    is_xml_name_start(character)
-        || matches!(
-            character,
-            '-' | '.' | '0'..='9' | '\u{B7}' | '\u{300}'..='\u{36F}' | '\u{203F}'..='\u{2040}'
-        )
 }
 
 fn xml_parse_error(error: impl std::fmt::Display) -> ProtocolError {
