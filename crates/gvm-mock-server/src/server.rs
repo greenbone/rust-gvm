@@ -137,11 +137,7 @@ impl MockGmpServer {
             temp_dir,
         } = binding;
 
-        // Remove existing socket if present
-        if socket_path.exists() {
-            std::fs::remove_file(&socket_path)?;
-        }
-
+        // Let bind reject an occupied path atomically; never unlink before binding.
         let listener = UnixListener::bind(&socket_path)?;
         let history = CommandHistory::with_limits(command_history_limits);
         let cancellation = CancellationToken::new();
@@ -596,9 +592,7 @@ impl MockGmpServer {
         self.cancellation.cancel();
         let _ = self.listener_handle.await;
 
-        // Clean up Unix socket
-        if let Some(ref path) = self.socket_path {
-            let _ = std::fs::remove_file(path);
-        }
+        // The owned temporary directory cleans up automatic sockets on drop.
+        // Explicit paths belong to the caller and may have been replaced.
     }
 }

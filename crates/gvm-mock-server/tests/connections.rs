@@ -677,3 +677,60 @@ async fn build_server(builder: gvm_mock_server::MockGmpServerBuilder) -> Option<
         Err(error) => panic!("server start failed: {error}"),
     }
 }
+
+#[tokio::test]
+async fn explicit_unix_socket_preserves_occupied_path() {
+    let dir = tempfile::Builder::new()
+        .prefix("gvm-socket")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let path = dir.path().join("mock.sock");
+    std::fs::write(&path, b"existing file").unwrap();
+    let result = MockGmpServer::builder().unix_socket(&path).build().await;
+    assert!(matches!(result, Err(error) if error.kind() == std::io::ErrorKind::AddrInUse));
+    assert_eq!(std::fs::read(&path).unwrap(), b"existing file");
+}
+
+#[tokio::test]
+async fn explicit_unix_socket_leaves_path_for_caller_at_shutdown() {
+    let dir = tempfile::Builder::new()
+        .prefix("gvm-socket")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let path = dir.path().join("mock.sock");
+    let server = MockGmpServer::builder()
+        .unix_socket(&path)
+        .build()
+        .await
+        .unwrap();
+    server.shutdown().await;
+    assert!(
+        path.exists(),
+        "explicit socket cleanup belongs to the caller"
+    );
+
+    std::fs::remove_file(&path).unwrap();
+    let server = MockGmpServer::builder()
+        .unix_socket(&path)
+        .build()
+        .await
+        .unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::write(&path, b"replacement file").unwrap();
+    server.shutdown().await;
+    assert_eq!(std::fs::read(&path).unwrap(), b"replacement file");
+}
+
+#[tokio::test]
+async fn automatic_unix_socket_cleans_up_owned_directory() {
+    let server = MockGmpServer::builder()
+        .unix_socket_auto()
+        .build()
+        .await
+        .unwrap();
+    let path = server.socket_path().unwrap().to_path_buf();
+    assert!(path.exists());
+    server.shutdown().await;
+    assert!(!path.exists());
+    assert!(!path.parent().unwrap().exists());
+}

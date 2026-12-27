@@ -125,6 +125,10 @@ impl MockGmpServerBuilder {
     }
 
     /// Listen on a specific Unix socket path.
+    ///
+    /// The path must be unoccupied. The caller is responsible for removing
+    /// the socket file after shutdown; use [`Self::unix_socket_auto`] for
+    /// automatic cleanup.
     #[must_use]
     pub fn unix_socket(mut self, path: impl Into<PathBuf>) -> Self {
         self.transport = Transport::UnixSocket(path.into());
