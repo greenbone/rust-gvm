@@ -19,7 +19,7 @@ This is a fast orientation guide for coding agents. It points to ownership bound
 - `docs/v0.10.0-migration.md`: post-v0.9 exact-byte response streaming,
   native report-page traversal, and typed error/state migration notes.
 - `docs/v0.11.1-migration.md`: post-v0.10 generic NVT-reference projection,
-  agent-group membership clearing, and dependency migration notes.
+  agent-group membership correction, and dependency migration notes.
 - `docs/v0.12.0-migration.md`: post-v0.11 structured agent schedules, Active
   Directory operations, richer inventory/report projections, and protected
   report-result filtering.
