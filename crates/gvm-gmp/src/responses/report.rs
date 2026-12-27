@@ -1130,12 +1130,10 @@ impl ReportExport {
                         }
                     }
                 }
+                Event::GeneralRef(event) if xml_depth > 0 => {
+                    serialize_event(&mut nested_xml, Event::GeneralRef(event.into_owned()))?;
+                }
                 Event::Eof => break,
-                Event::Decl(_)
-                | Event::PI(_)
-                | Event::DocType(_)
-                | Event::Comment(_)
-                | Event::GeneralRef(_) => {}
                 _ => {}
             }
         }
@@ -2012,6 +2010,20 @@ mod tests {
         assert_eq!(export.extension.as_deref(), Some("xml"));
         assert!(xml.contains(r#"<report id="report-1">"#));
         assert!(xml.contains(r#"<result id="r1"/>"#));
+    }
+
+    #[test]
+    fn nested_xml_report_export_preserves_character_references() {
+        let response = Response::from(
+            r#"<get_reports_response status="200" status_text="OK">
+                <report><report><description>A &amp; B: &#65; &#x42; &lt; C</description></report></report>
+            </get_reports_response>"#,
+        );
+
+        let export = ReportExport::from_response(&response).expect("export parse");
+        let report = parse_document(&export.bytes).expect("exported report XML parses");
+
+        assert_eq!(report.child_raw_text("description"), Some("A & B: A B < C"));
     }
 
     #[test]
