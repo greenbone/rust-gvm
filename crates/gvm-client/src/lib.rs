@@ -388,10 +388,11 @@ impl<C: GvmConnection> GmpClient<C> {
     /// response is consumed, the transport is invalidated and must reconnect.
     ///
     /// # Errors
-    /// Returns an error if request transmission or response parsing fails.
+    /// Returns an error if request serialization, transmission, or response
+    /// parsing fails.
     pub async fn send<R: Request>(&mut self, request: R) -> Result<Response, GvmError> {
         let semantic_command_name = request.semantic_command_name();
-        let request_bytes = request.to_bytes();
+        let request_bytes = request.try_to_bytes().map_err(GvmError::Protocol)?;
         self.ensure_command_supported(&request_bytes, semantic_command_name)?;
         Self::send_on_bytes(
             &mut self.connection,
@@ -544,8 +545,8 @@ impl<C: GvmConnection> GmpClient<C> {
     /// Send a request and raise a server error on non-2xx responses.
     ///
     /// # Errors
-    /// Returns an error if transport fails, parsing fails, or the server
-    /// responds with a non-success status.
+    /// Returns an error if request serialization, transmission, or response
+    /// parsing fails, or if the server responds with a non-success status.
     pub async fn call<R: Request>(&mut self, request: R) -> Result<Response, GvmError> {
         let response = self.send(request).await?;
         Self::raise_for_status(response)
@@ -1293,7 +1294,8 @@ impl<C: GvmConnection> GmpVersioned<C> {
     /// response is consumed, the transport is invalidated and must reconnect.
     ///
     /// # Errors
-    /// Returns an error if request transmission or response parsing fails.
+    /// Returns an error if request serialization, transmission, or response
+    /// parsing fails.
     pub async fn send<R: Request>(&mut self, request: R) -> Result<Response, GvmError> {
         self.inner_mut().send(request).await
     }
@@ -1301,8 +1303,8 @@ impl<C: GvmConnection> GmpVersioned<C> {
     /// Send a request and raise a server error on non-2xx responses.
     ///
     /// # Errors
-    /// Returns an error if transport fails, parsing fails, or the server
-    /// responds with a non-success status.
+    /// Returns an error if request serialization, transmission, or response
+    /// parsing fails, or if the server responds with a non-success status.
     pub async fn call<R: Request>(&mut self, request: R) -> Result<Response, GvmError> {
         self.inner_mut().call(request).await
     }
@@ -1889,6 +1891,59 @@ mod tests {
         format!(
             r#"<get_version_response status="200" status_text="OK"><version>{version}</version></get_version_response>"#
         )
+    }
+
+    #[tokio::test]
+    async fn raw_send_rejects_invalid_builder_names_before_transport() {
+        let connection = ScriptedConnection::new([version_response("22.8")]);
+        let sent = connection.sent();
+        let mut client = GmpClient::connect(connection)
+            .await
+            .expect("negotiate the scripted GMP version");
+
+        let error = client
+            .send(gvm_protocol::XmlCommand::new("get_tasks").attribute("two words", "value"))
+            .await
+            .expect_err("reject an invalid XML attribute name");
+        assert!(matches!(
+            error,
+            GvmError::Protocol(gvm_protocol::ProtocolError::InvalidState(_))
+        ));
+        assert_eq!(
+            sent.lock()
+                .expect("lock the scripted transport log")
+                .as_slice(),
+            [b"<get_version/>"]
+        );
+    }
+
+    #[tokio::test]
+    async fn aggregate_resource_type_validation_prevents_transport() {
+        use gvm_gmp::commands::aggregates::{GetAggregatesRequest, GetLegacyAggregatesRequest};
+        use gvm_gmp::GmpRequestError;
+
+        let connection = ScriptedConnection::new([version_response("22.8")]);
+        let sent = connection.sent();
+        let mut client = GmpClient::connect(connection).await.expect("negotiate GMP");
+        let resource_id = gvm_gmp::EntityId::new("task-1").expect("valid ID");
+        let mut current = GetAggregatesRequest::new("9types");
+        current.resource_id = Some(resource_id.clone());
+        let mut legacy = GetLegacyAggregatesRequest::new("9types");
+        legacy.resource_id = Some(resource_id);
+
+        for result in [client.execute(current).await, client.execute(legacy).await] {
+            assert!(matches!(
+                result,
+                Err(GvmError::Request(GmpRequestError::InvalidCombination {
+                    fields: ["resource_type", "resource_id"],
+                    ..
+                }))
+            ));
+        }
+        assert_eq!(
+            sent.lock().expect("sent lock").as_slice(),
+            [b"<get_version/>"]
+        );
     }
 
     fn event_text(event: &WireTraceEvent) -> String {

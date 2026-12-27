@@ -3,7 +3,7 @@
 
 //! Canonical current and legacy aggregate requests.
 
-use gvm_protocol::{Request as _, XmlCommand};
+use gvm_protocol::XmlCommand;
 
 use crate::commands::usage_type::UsageType;
 use crate::common::{add_filter_attrs, set_optional_bool_attr};
@@ -161,7 +161,7 @@ impl GmpRequestCodec for GetAggregatesRequest {
         Some(GmpCommand::new("get_aggregates"))
     }
 
-    fn encode(&self, _version: GmpVersion) -> Result<Vec<u8>, GmpRequestError> {
+    fn encode(&self, version: GmpVersion) -> Result<Vec<u8>, GmpRequestError> {
         self.validate()?;
         let mut command = aggregate_command(
             &self.resource_type,
@@ -197,7 +197,9 @@ impl GmpRequestCodec for GetAggregatesRequest {
         for column in &self.text_columns {
             command.add_element("text_column").set_text(column);
         }
-        Ok(command.to_bytes())
+        command
+            .try_to_bytes()
+            .map_err(|_| GmpRequestError::encoding(version, "invalid aggregate XML structure"))
     }
 }
 
@@ -298,7 +300,7 @@ impl GmpRequestCodec for GetLegacyAggregatesRequest {
         ))
     }
 
-    fn encode(&self, _version: GmpVersion) -> Result<Vec<u8>, GmpRequestError> {
+    fn encode(&self, version: GmpVersion) -> Result<Vec<u8>, GmpRequestError> {
         self.validate()?;
         let mut command = aggregate_command(
             &self.resource_type,
@@ -330,7 +332,9 @@ impl GmpRequestCodec for GetLegacyAggregatesRequest {
                 command.set_attribute("sort_order", order.as_gmp_str());
             }
         }
-        Ok(command.to_bytes())
+        command
+            .try_to_bytes()
+            .map_err(|_| GmpRequestError::encoding(version, "invalid aggregate XML structure"))
     }
 }
 
@@ -400,13 +404,14 @@ fn validate_common(
 ) -> Result<(), GmpRequestError> {
     validate_nonempty_xml(resource_type, "resource_type")?;
     if resource_id.is_some()
-        && !resource_type
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '_')
+        && (resource_type.starts_with(|character: char| character.is_ascii_digit())
+            || !resource_type
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || character == '_'))
     {
         return Err(GmpRequestError::invalid_combination(
             &["resource_type", "resource_id"],
-            "resource_type must contain only ASCII letters, digits, or underscores when resource_id is set",
+            "resource_type must begin with an ASCII letter or underscore and contain only ASCII letters, digits, or underscores when resource_id is set",
         ));
     }
     if let Some(filter) = filter_string {

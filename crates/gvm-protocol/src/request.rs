@@ -3,10 +3,27 @@
 
 //! GMP request trait.
 
+use crate::ProtocolError;
+
 /// A GMP request that can be serialized to XML bytes.
 pub trait Request: Send {
     /// Serialize this request to GMP XML bytes.
+    ///
+    /// For implementations that check caller-provided structure (such as
+    /// [`crate::XmlCommand`]), use [`Self::try_to_bytes`] to handle invalid
+    /// requests without panicking.
     fn to_bytes(&self) -> Vec<u8>;
+
+    /// Serialize this request, checking its structure if supported by the implementation.
+    ///
+    /// The default preserves the behavior of existing request implementations,
+    /// including raw bytes supplied by the caller.
+    ///
+    /// # Errors
+    /// Returns a protocol error if this implementation rejects the request.
+    fn try_to_bytes(&self) -> Result<Vec<u8>, ProtocolError> {
+        Ok(self.to_bytes())
+    }
 
     /// Return a semantic command name when a helper shares a wire command name
     /// with older GMP behavior.
