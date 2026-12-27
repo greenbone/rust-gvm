@@ -16,7 +16,18 @@ let response = client
 ```
 
 No response type annotation or manual `from_response` call is required. Passing
-the request to `execute` determines the result type at compile time.
+the request to `execute` determines the result type at compile time. Before
+decoding a successful response, buffered execution checks its root against
+the encoded wire command plus `_response`. This uses the wire command, not the
+semantic alias or the shared decoder's Rust name. A mismatched success is a
+parse error and invalidates the session; reconnect before sending another
+request. The root check is not applied to valid server errors or raw
+`send`/`call`.
+
+Dropping a buffered request after transmission starts but before its complete
+response is read also invalidates the connection. Custom `GvmConnection`
+implementations must implement the synchronous `invalidate` hook to discard
+the active session and any pending read bytes.
 
 ## Compatibility APIs
 
@@ -135,7 +146,9 @@ Custom response codecs must reject non-2xx statuses as
 `GvmError::Server`. Codecs retain structural field context in other parse
 errors. `execute` validates the final request, applies negotiated-version/help
 checks from `GmpCommand`, then encodes and enters the shared redacted transport
-path. Unknown custom names retain the raw path's forward compatibility. A
+path. Unknown custom names retain the raw path's forward compatibility.
+For deliberately irregular success envelopes, override
+`GmpRequest::RESPONSE_ROOTS` with the exact accepted root names. A
 semantic alias supplied by `GmpCommand::with_semantic_name` is checked before
 its shared wire command. The standard target family remains the reference slice
 for this contract.

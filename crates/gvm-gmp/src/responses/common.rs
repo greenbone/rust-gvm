@@ -71,6 +71,11 @@ pub enum ParseError {
     MissingElement(String),
     #[error("invalid value for {field}: {value}")]
     InvalidValue { field: String, value: String },
+    #[error("unexpected response root {actual:?}; expected one of {expected:?}")]
+    UnexpectedResponseRoot {
+        expected: Vec<String>,
+        actual: Option<String>,
+    },
     #[error("server error {status}: {message}")]
     ServerError { status: u16, message: String },
     #[error("invalid UTF-8: {0}")]
