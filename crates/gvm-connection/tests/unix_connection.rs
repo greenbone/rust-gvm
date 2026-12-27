@@ -56,6 +56,23 @@ async fn connect_and_get_version() {
 }
 
 #[tokio::test]
+async fn zero_read_buffer_size_still_reads_unix_response() {
+    let Some(server) = start_mock().await else {
+        return;
+    };
+    let mut config = UnixSocketConfig::new(server.socket_path().unwrap());
+    config.read_buffer_size = 0;
+    let mut connection = UnixSocketConnection::new(config);
+
+    connection.connect().await.unwrap();
+    connection.send(b"<get_version/>").await.unwrap();
+    let response = Response::new(connection.read().await.unwrap());
+    assert_eq!(response.child_text("version").as_deref(), Some("22.5"));
+    assert!(connection.is_connected());
+    server.shutdown().await;
+}
+
+#[tokio::test]
 async fn connect_authenticate_and_create_target() {
     let server = start_mock().await;
     let Some(server) = server else {
