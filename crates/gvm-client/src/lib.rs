@@ -82,12 +82,14 @@ use gvm_gmp::responses::{
     GetTimezonesResponse, GetWebApplicationTargetsResponse, HelpResponse,
     ModifyAgentControlScanConfigResponse, ModifyAgentGroupResponse, ModifyAgentResponse,
     ModifyCredentialResponse, ModifyIntegrationConfigResponse, ModifyOciImageTargetResponse,
-    ModifyWebApplicationTargetResponse, SyncAgentsResponse, VerifyCredentialStoreResponse,
+    ModifyWebApplicationTargetResponse, ParseError, SyncAgentsResponse,
+    VerifyCredentialStoreResponse,
 };
 use gvm_gmp::types::GmpVersion;
 #[cfg(test)]
 use gvm_gmp::EntityId;
 use gvm_protocol::{Request, Response};
+use quick_xml::{events::Event, Reader};
 use wire_trace::redact_wire_bytes;
 
 pub use error::GvmError;
@@ -266,6 +268,7 @@ impl<C: GvmConnection> GmpClient<C> {
         let request = GetVersionRequest::new().encode(GmpVersion(22, 4))?;
         let response = Self::send_on_bytes(&mut connection, request, wire_trace.as_deref()).await?;
         let response = Self::raise_for_status(response)?;
+        validate_response_root(&response, &["get_version_response"])?;
         let version_text = response.child_text("version").ok_or_else(|| {
             GvmError::XmlParse("missing <version> in get_version response".to_string())
         })?;
@@ -407,8 +410,10 @@ impl<C: GvmConnection> GmpClient<C> {
     /// encoded-root support gate until their resource family is converted.
     /// Valid non-success GMP responses are normalized to [`GvmError::Server`];
     /// malformed or uninterpretable responses remain [`GvmError::Parse`].
-    /// As with [`Self::send`], cancelling an incomplete exchange invalidates
-    /// the transport.
+    /// A successful response must have the expected root for the encoded
+    /// wire command (or a root explicitly specified by the request type).
+    /// A successful response with a mismatched root is a parse error and
+    /// invalidates the transport, as does cancelling an incomplete exchange.
     ///
     /// The request's associated response type is enforced at compile time:
     ///
@@ -432,12 +437,23 @@ impl<C: GvmConnection> GmpClient<C> {
     pub async fn execute<R: GmpRequest>(&mut self, request: R) -> Result<R::Response, GvmError> {
         let version = self.version;
         let request_bytes = self.prepare_typed_request(&request)?;
+        let default_root;
+        let expected_roots = if R::RESPONSE_ROOTS.is_empty() {
+            default_root = expected_response_root(&request_bytes, version)?;
+            &[default_root.as_str()]
+        } else {
+            R::RESPONSE_ROOTS
+        };
         let response = Self::send_on_bytes(
             &mut self.connection,
             request_bytes,
             self.wire_trace.as_deref(),
         )
         .await?;
+        if let Err(error) = validate_response_root(&response, expected_roots) {
+            self.connection.invalidate();
+            return Err(error.into());
+        }
         R::Response::decode(&response, version).map_err(GvmError::from)
     }
 
@@ -1649,6 +1665,52 @@ impl<C: GvmConnection + Send> GmpNextCommands for GmpNext<C> {
     }
 }
 
+fn expected_response_root(request: &[u8], version: GmpVersion) -> Result<String, GmpRequestError> {
+    let mut reader = Reader::from_reader(request);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(element) | Event::Empty(element)) => {
+                let name = element.name();
+                let root = name.as_ref();
+                if !root.is_empty() {
+                    return Ok(format!("{root}_response"));
+                }
+                break;
+            }
+            Ok(Event::Decl(_) | Event::Comment(_) | Event::PI(_)) => {}
+            Ok(Event::Text(text))
+                if text.as_ref().bytes().all(|byte| byte.is_ascii_whitespace()) => {}
+            _ => break,
+        }
+    }
+
+    Err(GmpRequestError::encoding(
+        version,
+        "encoded request has no recognizable XML root",
+    ))
+}
+
+fn validate_response_root(response: &Response, expected: &[&str]) -> Result<(), ParseError> {
+    // Preserve valid non-success responses (including gvmd's generic errors)
+    // and existing decoder diagnostics for malformed status attributes.
+    if !response.is_success() {
+        return Ok(());
+    }
+
+    let actual = response.root_element_name();
+    if actual
+        .as_deref()
+        .is_some_and(|root| expected.contains(&root))
+    {
+        return Ok(());
+    }
+
+    Err(ParseError::UnexpectedResponseRoot {
+        expected: expected.iter().map(|root| (*root).to_owned()).collect(),
+        actual,
+    })
+}
+
 fn request_command_name(request_bytes: &[u8]) -> Option<&str> {
     let request = std::str::from_utf8(request_bytes).ok()?.trim_start();
     let request = request.strip_prefix('<')?;
@@ -2082,6 +2144,116 @@ mod tests {
             .expect("send exposes raw non-success response");
         assert_eq!(raw.status_code(), Some(503));
         assert_eq!(raw.status_text().as_deref(), Some("backend unavailable"));
+    }
+
+    #[tokio::test]
+    async fn typed_authentication_requires_its_own_success_root() {
+        let response = version_response("22.8");
+        let mut client = connected_client_with_response(&response).await;
+        let error = client
+            .execute(gvm_gmp::commands::authentication::AuthenticateRequest::new(
+                "test-user",
+                "test-password",
+            ))
+            .await
+            .expect_err("wrong response root");
+        assert!(matches!(
+            error,
+            GvmError::Parse(ParseError::UnexpectedResponseRoot {
+                expected, actual: Some(actual),
+            }) if expected == ["authenticate_response"] && actual == "get_version_response"
+        ));
+        assert!(!client.connection().is_connected());
+    }
+
+    #[tokio::test]
+    async fn task_creation_requires_its_own_success_root_even_with_an_id() {
+        let mut client = connected_client_with_response(
+            r#"<create_target_response status="201" status_text="OK" id="target-1"/>"#,
+        )
+        .await;
+        let id = EntityId::new("fixture-id").expect("valid id");
+        let error = client
+            .execute(gvm_gmp::commands::tasks::CreateTaskRequest::new(
+                "fixture task",
+                id.clone(),
+                id.clone(),
+                id,
+            ))
+            .await
+            .expect_err("wrong create response root");
+        assert!(matches!(
+            error,
+            GvmError::Parse(ParseError::UnexpectedResponseRoot {
+                expected, actual: Some(actual),
+            }) if expected == ["create_task_response"] && actual == "create_target_response"
+        ));
+    }
+
+    #[tokio::test]
+    async fn typed_response_roots_follow_wire_commands_not_type_or_semantic_aliases() {
+        use gvm_gmp::commands::authentication::RefreshTokenRequest;
+        use gvm_gmp::commands::targets::GetTargetRequest;
+        let mut client = GmpClient::connect(ScriptedConnection::new([
+            version_response("22.8"),
+            r#"<refresh_token_response status="200" status_text="OK"><token>replacement</token></refresh_token_response>"#.to_string(),
+            r#"<get_targets_response status="200" status_text="OK"><target id="target-1"><name>fixture</name></target></get_targets_response>"#.to_string(),
+        ]))
+        .await
+        .expect("client connects");
+
+        let refresh = client
+            .execute(RefreshTokenRequest::new("access", "refresh"))
+            .await
+            .expect("shared authentication decoder accepts a refresh response");
+        assert_eq!(refresh.token.as_deref(), Some("replacement"));
+
+        let detail = client
+            .execute(GetTargetRequest::new(
+                EntityId::new("target-1").expect("valid id"),
+            ))
+            .await
+            .expect("singular request accepts the plural wire response");
+        assert_eq!(detail.status, 200);
+    }
+
+    #[tokio::test]
+    async fn custom_request_can_declare_an_irregular_response_root() {
+        struct CustomRequest;
+
+        impl Request for CustomRequest {
+            fn to_bytes(&self) -> Vec<u8> {
+                b"<custom_command/>".to_vec()
+            }
+        }
+
+        impl GmpRequest for CustomRequest {
+            type Response = gvm_gmp::responses::ActionResponse;
+            const RESPONSE_ROOTS: &'static [&'static str] = &["custom_result"];
+        }
+
+        let mut client =
+            connected_client_with_response(r#"<custom_result status="200" status_text="OK"/>"#)
+                .await;
+        let result = client
+            .execute(CustomRequest)
+            .await
+            .expect("declared custom response root");
+        assert_eq!(result.status, 200);
+    }
+
+    #[tokio::test]
+    async fn generic_server_errors_do_not_require_a_command_specific_root() {
+        let mut client = connected_client_with_response(
+            r#"<gmp_response status="400" status_text="Invalid input"/>"#,
+        )
+        .await;
+        let error = client
+            .execute(GetVersionRequest::new())
+            .await
+            .expect_err("server error expected");
+        assert_server_error(error, 400, "Invalid input");
+        assert!(client.connection().is_connected());
     }
 
     #[tokio::test]

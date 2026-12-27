@@ -243,6 +243,15 @@ impl<T: Request> GmpRequestCodec for T {
 pub trait GmpRequest: GmpRequestCodec {
     /// The only typed response produced by this request.
     type Response: GmpResponse;
+
+    /// Explicit successful response root names for irregular wire protocols.
+    ///
+    /// The empty default expects the encoded request root followed by
+    /// `_response`. This is based on the wire command, not the semantic
+    /// capability name or the Rust response type. Override this list only if
+    /// the peer uses different root names, including the conventional root
+    /// here as well if both forms are supported.
+    const RESPONSE_ROOTS: &'static [&'static str] = &[];
 }
 
 /// A typed GMP response that can decode the protocol response envelope.
