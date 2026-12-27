@@ -403,7 +403,7 @@ mod tests {
         create.timezone = Some("Europe/Berlin".into());
         assert_eq!(
             request_xml(&create),
-            "<create_schedule><name>weekly</name><comment>comment</comment><icalendar>BEGIN:VCALENDAR\r\nEND:VCALENDAR</icalendar><timezone>Europe/Berlin</timezone></create_schedule>"
+            "<create_schedule><name>weekly</name><comment>comment</comment><icalendar>BEGIN:VCALENDAR&#13;\nEND:VCALENDAR</icalendar><timezone>Europe/Berlin</timezone></create_schedule>"
         );
 
         let mut clone = CloneScheduleRequest::new(id("schedule-1"));
@@ -420,7 +420,7 @@ mod tests {
         modify.timezone = Some("UTC".into());
         assert_eq!(
             request_xml(&modify),
-            "<modify_schedule schedule_id=\"schedule-1\"><name>renamed</name><comment></comment><icalendar>BEGIN:VCALENDAR\r\nEND:VCALENDAR</icalendar><timezone>UTC</timezone></modify_schedule>"
+            "<modify_schedule schedule_id=\"schedule-1\"><name>renamed</name><comment></comment><icalendar>BEGIN:VCALENDAR&#13;\nEND:VCALENDAR</icalendar><timezone>UTC</timezone></modify_schedule>"
         );
 
         assert_eq!(

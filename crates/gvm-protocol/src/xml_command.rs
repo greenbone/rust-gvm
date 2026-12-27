@@ -190,7 +190,7 @@ impl XmlElement {
             buf.push(' ');
             buf.push_str(k);
             buf.push_str("=\"");
-            xml_escape_into(buf, v);
+            xml_escape_into(buf, v, XmlValueContext::Attribute);
             buf.push('"');
         }
         if self.text.is_none() && self.children.is_empty() {
@@ -198,7 +198,7 @@ impl XmlElement {
         } else {
             buf.push('>');
             if let Some(ref t) = self.text {
-                xml_escape_into(buf, t);
+                xml_escape_into(buf, t, XmlValueContext::Text);
             }
             for child in &self.children {
                 child.write_to(buf);
@@ -219,7 +219,7 @@ impl Request for XmlCommand {
             buf.push(' ');
             buf.push_str(k);
             buf.push_str("=\"");
-            xml_escape_into(&mut buf, v);
+            xml_escape_into(&mut buf, v, XmlValueContext::Attribute);
             buf.push('"');
         }
         if self.children.is_empty() {
@@ -237,8 +237,14 @@ impl Request for XmlCommand {
     }
 }
 
-/// XML-escape a string into the buffer.
-fn xml_escape_into(buf: &mut String, s: &str) {
+#[derive(Clone, Copy)]
+enum XmlValueContext {
+    Text,
+    Attribute,
+}
+
+/// XML-escape a string without losing whitespace during XML 1.0 normalization.
+fn xml_escape_into(buf: &mut String, s: &str, context: XmlValueContext) {
     for c in s.chars() {
         match c {
             '&' => buf.push_str("&amp;"),
@@ -246,6 +252,9 @@ fn xml_escape_into(buf: &mut String, s: &str) {
             '>' => buf.push_str("&gt;"),
             '"' => buf.push_str("&quot;"),
             '\'' => buf.push_str("&apos;"),
+            '\r' => buf.push_str("&#13;"),
+            '\n' if matches!(context, XmlValueContext::Attribute) => buf.push_str("&#10;"),
+            '\t' if matches!(context, XmlValueContext::Attribute) => buf.push_str("&#9;"),
             _ => buf.push(c),
         }
     }
@@ -255,7 +264,9 @@ fn xml_escape_into(buf: &mut String, s: &str) {
 mod tests {
     use super::*;
     use proptest::prelude::*;
-    use quick_xml::{events::Event, Reader};
+    use quick_xml::{events::Event, Reader, XmlVersion};
+
+    use crate::resolve_xml_reference;
 
     // CMD-001
     #[test]
@@ -303,6 +314,48 @@ mod tests {
         let cmd = XmlCommand::new("create_task").child_with_text("name", "a<b>&c\"d");
         let xml = String::from_utf8(cmd.to_bytes()).expect("valid utf8");
         assert!(xml.contains("a&lt;b&gt;&amp;c&quot;d"));
+    }
+
+    #[test]
+    fn xml_whitespace_round_trips_in_text_and_attributes() {
+        let value = "a\rb\r\nc\nd\te";
+        let mut cmd = XmlCommand::new("root").attribute("value", value);
+        cmd.add_element("child")
+            .set_attribute("value", value)
+            .set_text(value);
+
+        let xml = String::from_utf8(cmd.to_bytes()).expect("valid utf8");
+        assert_eq!(
+            xml,
+            "<root value=\"a&#13;b&#13;&#10;c&#10;d&#9;e\">\
+             <child value=\"a&#13;b&#13;&#10;c&#10;d&#9;e\">a&#13;b&#13;\nc\nd\te</child></root>"
+        );
+
+        let mut reader = Reader::from_str(&xml);
+        for expected_name in ["root", "child"] {
+            let Event::Start(element) = reader.read_event().unwrap() else {
+                panic!("expected opening element");
+            };
+            assert_eq!(element.name().as_ref(), expected_name);
+            let attribute = element.try_get_attribute("value").unwrap().unwrap();
+            assert_eq!(
+                attribute.normalized_value(XmlVersion::Implicit1_0).unwrap(),
+                value
+            );
+        }
+
+        let mut parsed_text = String::new();
+        loop {
+            match reader.read_event().unwrap() {
+                Event::Text(text) => parsed_text.push_str(&text.xml10_content()),
+                Event::GeneralRef(reference) => {
+                    parsed_text.push_str(&resolve_xml_reference(reference.as_ref()).unwrap());
+                }
+                Event::End(element) if element.name().as_ref() == "child" => break,
+                _ => panic!("expected child text or closing tag"),
+            }
+        }
+        assert_eq!(parsed_text, value);
     }
 
     // CMD-011

@@ -130,7 +130,7 @@ fn filters_preserve_sentinels_empty_text_unicode_whitespace_and_escaping() {
     request.filter_string = Some("naïve=東京\tline=one\nline=two & <x>".into());
     assert_eq!(
         xml(&request),
-        "<get_results filter=\"naïve=東京\tline=one\nline=two &amp; &lt;x&gt;\"/>"
+        "<get_results filter=\"naïve=東京&#9;line=one&#10;line=two &amp; &lt;x&gt;\"/>"
     );
 }
 
