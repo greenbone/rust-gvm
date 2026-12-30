@@ -35,6 +35,8 @@ pub enum GmpServerErrorKind {
     AuthenticationFailure,
     /// The authenticated caller lacks permission for the operation.
     PermissionDenied,
+    /// GVMD blocked a task start or resume because a maintenance window is active.
+    MaintenanceWindowActive,
     /// The outcome has no evidence-backed semantic classification.
     Unknown,
 }
@@ -48,14 +50,23 @@ impl GmpServerErrorKind {
     /// the explicit cases conservatively returns [`Self::Unknown`].
     #[must_use]
     pub fn classify(status: u16, message: &str) -> Self {
+        let message = message.trim();
         match status {
             401 => Self::AuthenticationFailure,
             403 => Self::PermissionDenied,
-            400 if message.trim().eq_ignore_ascii_case("Authentication failed") => {
+            400 if message.eq_ignore_ascii_case("Authentication failed") => {
                 Self::AuthenticationFailure
             }
-            400 if message.trim().eq_ignore_ascii_case("Permission denied") => {
-                Self::PermissionDenied
+            400 if message.eq_ignore_ascii_case("Permission denied") => Self::PermissionDenied,
+            // GVMD #3304 changed the diagnostic when switching to the task
+            // owner's maintenance window. Recognize both observed forms.
+            400 if message.eq_ignore_ascii_case(
+                "Task cannot be started or resumed during the task owner's maintenance window",
+            ) || message.eq_ignore_ascii_case(
+                "Task cannot be started or resumed in maintenance window",
+            ) =>
+            {
+                Self::MaintenanceWindowActive
             }
             400 => Self::InvalidInput,
             _ => Self::Unknown,
