@@ -952,10 +952,17 @@ impl Resource {
             let alive_test = self
                 .attr("alive_test")
                 .unwrap_or(AliveTest::ScanConfigDefault.as_target_name());
-            xml.push_str(&format!(
-                "<alive_tests>{}</alive_tests>",
-                xml_escape(alive_test),
-            ));
+            if alive_test == AliveTest::HostDiscoveryIpv6.as_target_name() {
+                // Match GVMD's placeholder plus nested IPv6 display name.
+                xml.push_str(&format!(
+                    "<alive_tests> Ping<alive_test>{alive_test}</alive_test></alive_tests>",
+                ));
+            } else {
+                xml.push_str(&format!(
+                    "<alive_tests>{}</alive_tests>",
+                    xml_escape(alive_test),
+                ));
+            }
             if let Some(port_list_id) = self.attr("port_list_id") {
                 xml.push_str(&format!(
                     "<port_list id=\"{}\"><name></name></port_list>",

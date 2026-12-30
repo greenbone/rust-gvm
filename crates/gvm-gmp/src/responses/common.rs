@@ -19,7 +19,8 @@ const DEFAULT_MAX_XML_DEPTH: usize = 256;
 /// GMP uses status `400` both for ordinary invalid input and for some
 /// authentication and authorization failures. Those exceptional outcomes are
 /// recognized only when the normalized status text exactly matches text
-/// emitted by gvmd. Statuses `401` and `403` are classified directly. All
+/// emitted by gvmd, as is the cluster configuration failure reported with
+/// status `503`. Statuses `401` and `403` are classified directly. All
 /// other unrecognized statuses conservatively use [`Self::Unknown`].
 ///
 /// This type deliberately models GMP outcomes rather than HTTP status types.
@@ -35,6 +36,10 @@ pub enum GmpServerErrorKind {
     AuthenticationFailure,
     /// The authenticated caller lacks permission for the operation.
     PermissionDenied,
+    /// GVMD blocked a task start or resume because a maintenance window is active.
+    MaintenanceWindowActive,
+    /// The Scan Cluster backend is not configured correctly for the requested task.
+    ScanClusterNotConfigured,
     /// The outcome has no evidence-backed semantic classification.
     Unknown,
 }
@@ -48,16 +53,32 @@ impl GmpServerErrorKind {
     /// the explicit cases conservatively returns [`Self::Unknown`].
     #[must_use]
     pub fn classify(status: u16, message: &str) -> Self {
+        let message = message.trim();
         match status {
             401 => Self::AuthenticationFailure,
             403 => Self::PermissionDenied,
-            400 if message.trim().eq_ignore_ascii_case("Authentication failed") => {
+            400 if message.eq_ignore_ascii_case("Authentication failed") => {
                 Self::AuthenticationFailure
             }
-            400 if message.trim().eq_ignore_ascii_case("Permission denied") => {
-                Self::PermissionDenied
+            400 if message.eq_ignore_ascii_case("Permission denied") => Self::PermissionDenied,
+            // GVMD #3304 changed the diagnostic when switching to the task
+            // owner's maintenance window. Recognize both observed forms.
+            400 if message.eq_ignore_ascii_case(
+                "Task cannot be started or resumed during the task owner's maintenance window",
+            ) || message.eq_ignore_ascii_case(
+                "Task cannot be started or resumed in maintenance window",
+            ) =>
+            {
+                Self::MaintenanceWindowActive
             }
             400 => Self::InvalidInput,
+            // gvmd ea278cacf: RUN_TASK_SCAN_CLUSTER_NOT_CONFIGURED in start_task.
+            503 if message
+                .trim()
+                .eq_ignore_ascii_case("Scan cluster is not configured correctly.") =>
+            {
+                Self::ScanClusterNotConfigured
+            }
             _ => Self::Unknown,
         }
     }

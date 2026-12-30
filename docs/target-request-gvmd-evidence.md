@@ -60,3 +60,22 @@ absent rather than fabricating manual provenance. Existing filter strings pass
 The stateful mock implements defaults, atomic validation, modification, copying,
 and source filtering. Tests independently exercise request XML and actual typed
 response decoding; they are not live-server qualification.
+
+## Host Discovery IPv6 alive test
+
+GVMD's [target input parser](https://github.com/greenbone/gvmd/blob/ea278cacf/src/manage_sql_targets.c#L698)
+accepts `Host Discovery IPv6` (or `host_discovery_ipv6`) in the scalar
+`alive_tests` field. The typed selector emits the display spelling for create
+and modify. The [target response](https://github.com/greenbone/gvmd/blob/ea278cacf/src/gmp.c#L19636)
+emits legacy text ` Ping` and a nested `alive_test` with the actual display
+name; typed reads return that name rather than the placeholder.
+
+This is target configuration support, not scanner qualification. GVMD wires
+the value into [openvasd targets](https://github.com/greenbone/gvmd/blob/ea278cacf/src/manage_openvasd.c#L325)
+and [rejects OSP task start/resume](https://github.com/greenbone/gvmd/commit/959278614)
+with status 400 and `Host Discovery IPv6 is not supported by OSP scanners`.
+[Queued OSP scans are also rechecked before launch](https://github.com/greenbone/gvmd/commit/b882a43c8)
+and interrupted if the setting is present. Use a scanner deployment that
+supports the option or select a different alive test for OSP. Do not infer
+scanner support from the negotiated GMP version or successful target storage.
+The mock tests cover target persistence and readback, not scanner capability.

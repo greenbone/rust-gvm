@@ -179,7 +179,7 @@ pub use scan_config::{
 pub use scan_report::{GetScanReportResponse, ScanReport, ScanReportResultCount};
 pub use scanner::{
     AgentControlConfigDefaults, CreateScannerResponse, DeleteScannerResponse, GetScannersResponse,
-    ModifyScannerResponse, Scanner, VerifyScannerResponse,
+    ModifyScannerResponse, Scanner, ScannerComponentInfo, ScannerInfo, VerifyScannerResponse,
 };
 pub use schedule::{
     CreateScheduleResponse, DeleteScheduleResponse, GetSchedulesResponse, ModifyScheduleResponse,

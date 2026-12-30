@@ -10,7 +10,7 @@ use crate::responses::common::{
     parse_named_entity, parse_u16, status_from_response, ActionResponse, CountInfo, EntityMeta,
     NamedEntity, ParseError,
 };
-use crate::{GmpResponse, GmpVersion, ServicePort};
+use crate::{AliveTest, GmpResponse, GmpVersion, ServicePort};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -22,6 +22,7 @@ pub struct Target {
     pub source: Option<String>,
     pub hosts: Vec<String>,
     pub exclude_hosts: Vec<String>,
+    /// Display name, with the nested IPv6 selector preferred over GVMD's legacy placeholder.
     pub alive_tests: Option<String>,
     pub reverse_lookup_only: bool,
     pub reverse_lookup_unify: bool,
@@ -94,7 +95,7 @@ impl Target {
                 .optional_child_text("exclude_hosts")
                 .map(|value| parse_csv_list(&value))
                 .unwrap_or_default(),
-            alive_tests: node.optional_child_text("alive_tests"),
+            alive_tests: parse_alive_tests(node),
             reverse_lookup_only: node
                 .optional_child_text("reverse_lookup_only")
                 .map(|value| crate::responses::common::parse_bool(&value, "reverse_lookup_only"))
@@ -121,6 +122,21 @@ impl Target {
             max_hosts: optional_u32(node, "max_hosts", "max_hosts")?,
         })
     }
+}
+
+fn parse_alive_tests(node: &crate::responses::common::XmlNode) -> Option<String> {
+    let alive_tests = node.child("alive_tests")?;
+    // GVMD writes the legacy text " Ping" for this selector and emits its
+    // actual display name in the nested element. Keep legacy text for the
+    // existing selectors, including combined and unknown values.
+    let ipv6 = AliveTest::HostDiscoveryIpv6.as_target_name();
+    if alive_tests
+        .children_named("alive_test")
+        .any(|child| child.text == ipv6)
+    {
+        return Some(ipv6.to_string());
+    }
+    node.optional_child_text("alive_tests")
 }
 
 impl GetTargetsResponse {

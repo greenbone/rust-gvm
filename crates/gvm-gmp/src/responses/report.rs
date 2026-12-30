@@ -286,6 +286,9 @@ pub struct GetReportClosedCvesResponse {
 pub struct ReportHostSummary {
     pub id: Option<String>,
     pub name: Option<String>,
+    /// Hostname selected by GVMD, including its FQDN fallback. Empty or omitted
+    /// hostname elements are represented as `None`.
+    pub hostname: Option<String>,
     pub severity: Option<String>,
 }
 
@@ -776,6 +779,17 @@ impl ReportClosedCve {
     }
 }
 
+impl ReportHostSummary {
+    fn from_node(node: &crate::responses::common::XmlNode) -> Self {
+        Self {
+            id: node.attr("id").map(ToString::to_string),
+            name: node.optional_child_text("name"),
+            hostname: node.optional_child_text("hostname"),
+            severity: node.optional_child_text("severity"),
+        }
+    }
+}
+
 macro_rules! impl_report_summary {
     ($item:ident) => {
         impl $item {
@@ -790,7 +804,6 @@ macro_rules! impl_report_summary {
     };
 }
 
-impl_report_summary!(ReportHostSummary);
 impl_report_summary!(ReportPortSummary);
 impl ReportApplicationSummary {
     fn from_node(node: &crate::responses::common::XmlNode) -> Result<Self, ParseError> {

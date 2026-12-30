@@ -267,7 +267,7 @@ impl FromStr for AlertMethod {
     }
 }
 
-/// Stable alive-test values plus gvmd/python-gvm 22.7 aliases.
+/// Stable alive-test values and their GVMD target names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(missing_docs)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -282,6 +282,8 @@ pub enum AliveTest {
     TcpAckServiceAndArpPing,
     IcmpTcpAckServiceAndArpPing,
     ConsiderAlive,
+    /// IPv6 host discovery; GVMD rejects this on OSP task start/resume.
+    HostDiscoveryIpv6,
 }
 
 impl AliveTest {
@@ -299,10 +301,11 @@ impl AliveTest {
             Self::TcpAckServiceAndArpPing => "TCP-ACK Service, ARP Ping",
             Self::IcmpTcpAckServiceAndArpPing => "ICMP, TCP-ACK Service, ARP Ping",
             Self::ConsiderAlive => "Consider Alive",
+            Self::HostDiscoveryIpv6 => "Host Discovery IPv6",
         }
     }
 
-    /// Returns the gvmd/python-gvm 22.7 value accepted by target create/modify.
+    /// Returns the GVMD value accepted by target create/modify.
     #[must_use]
     pub const fn as_target_name(self) -> &'static str {
         match self {
@@ -316,6 +319,7 @@ impl AliveTest {
             Self::TcpAckServiceAndArpPing => "TCP-ACK Service & ARP Ping",
             Self::IcmpTcpAckServiceAndArpPing => "ICMP, TCP-ACK Service & ARP Ping",
             Self::ConsiderAlive => "Consider Alive",
+            Self::HostDiscoveryIpv6 => "Host Discovery IPv6",
         }
     }
 }
@@ -341,6 +345,7 @@ impl FromStr for AliveTest {
                 Ok(Self::IcmpTcpAckServiceAndArpPing)
             }
             "Consider Alive" => Ok(Self::ConsiderAlive),
+            "Host Discovery IPv6" | "host_discovery_ipv6" => Ok(Self::HostDiscoveryIpv6),
             _ => Err(EnumParseError {
                 enum_name: "AliveTest",
                 value: s.to_string(),

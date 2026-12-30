@@ -273,9 +273,11 @@ canonical_inventory!(
             IcmpTcpAckServiceAndArpPing
         ),
         ConsiderAlive => ("Consider Alive", ConsiderAlive),
+        HostDiscoveryIpv6 => ("Host Discovery IPv6", HostDiscoveryIpv6),
     },
     aliases {
         "ICMP & TCP-ACK Service Ping" => IcmpAndTcpAckServicePing,
+        "host_discovery_ipv6" => HostDiscoveryIpv6,
         "ICMP & ARP Ping" => IcmpAndArpPing,
         "TCP-ACK Service & ARP Ping" => TcpAckServiceAndArpPing,
         "ICMP, TCP-ACK Service & ARP Ping" => IcmpTcpAckServiceAndArpPing,
@@ -297,6 +299,7 @@ secondary_inventory!(
         TcpAckServiceAndArpPing => "TCP-ACK Service & ARP Ping",
         IcmpTcpAckServiceAndArpPing => "ICMP, TCP-ACK Service & ARP Ping",
         ConsiderAlive => "Consider Alive",
+        HostDiscoveryIpv6 => "Host Discovery IPv6",
     }
 );
 

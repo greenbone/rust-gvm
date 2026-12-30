@@ -7,9 +7,9 @@ use gvm_protocol::Response;
 
 use crate::{
     responses::common::{
-        count_info, optional_u16, parse_document, parse_entity_id, parse_entity_meta,
+        count_info, optional_u16, parse_bool, parse_document, parse_entity_id, parse_entity_meta,
         parse_named_entity, status_from_response, ActionResponse, CountInfo, EntityMeta,
-        NamedEntity, ParseError,
+        NamedEntity, ParseError, XmlNode,
     },
     GmpResponse, GmpVersion,
 };
@@ -25,12 +25,45 @@ pub struct AgentControlConfigDefaults {
     pub update_to_latest: Option<bool>,
 }
 
+/// Public identity metadata from the detailed scanner response.
+///
+/// Scanner parameters and their defaults are not part of this projection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ScannerInfo {
+    /// Scanner software identity.
+    pub scanner: Option<ScannerComponentInfo>,
+    /// Daemon software identity.
+    pub daemon: Option<ScannerComponentInfo>,
+    /// Protocol identity.
+    pub protocol: Option<ScannerComponentInfo>,
+    /// Backend-provided scanner description.
+    pub description: Option<String>,
+}
+
+/// Name and version of one scanner component, when provided by gvmd.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ScannerComponentInfo {
+    /// Component name.
+    pub name: Option<String>,
+    /// Component version.
+    pub version: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Scanner {
     pub meta: EntityMeta,
+    /// Open gvmd type value; `12` denotes the predefined Scan Cluster `OpenVASD` scanner.
     pub scanner_type: Option<String>,
+    /// Feature availability when reported. Omission does not establish availability.
+    pub disabled: Option<bool>,
+    /// Public scanner metadata, absent when details are omitted or empty.
+    pub info: Option<ScannerInfo>,
     pub host: Option<String>,
     pub port: Option<u16>,
     pub relay_host: Option<String>,
@@ -60,11 +93,41 @@ pub struct CreateScannerResponse {
     pub id: crate::EntityId,
 }
 
+impl ScannerInfo {
+    fn from_node(node: &XmlNode) -> Option<Self> {
+        fn component(node: &XmlNode, name: &str) -> Option<ScannerComponentInfo> {
+            let node = node.child(name)?;
+            let info = ScannerComponentInfo {
+                name: node.optional_child_text("name"),
+                version: node.optional_child_text("version"),
+            };
+            (info.name.is_some() || info.version.is_some()).then_some(info)
+        }
+
+        let info = Self {
+            scanner: component(node, "scanner"),
+            daemon: component(node, "daemon"),
+            protocol: component(node, "protocol"),
+            description: node.optional_child_text("description"),
+        };
+        (info.scanner.is_some()
+            || info.daemon.is_some()
+            || info.protocol.is_some()
+            || info.description.is_some())
+        .then_some(info)
+    }
+}
+
 impl Scanner {
-    fn from_node(node: &crate::responses::common::XmlNode) -> Result<Self, ParseError> {
+    fn from_node(node: &XmlNode) -> Result<Self, ParseError> {
         Ok(Self {
             meta: parse_entity_meta(node)?,
             scanner_type: node.optional_child_text("type"),
+            disabled: node
+                .optional_child_text("disabled")
+                .map(|value| parse_bool(&value, "disabled"))
+                .transpose()?,
+            info: node.child("info").and_then(ScannerInfo::from_node),
             host: node.optional_child_text("host"),
             port: optional_u16(node, "port", "port")?,
             relay_host: node.optional_child_text("relay_host"),
