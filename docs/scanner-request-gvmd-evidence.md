@@ -86,3 +86,20 @@ before validating it against the new type. Thus an ordinary scanner with port
 9390 cannot become a sensor without an explicit port update; it is rejected
 atomically. Supplying a port lets gvmd normalize it for the new sensor type.
 The mock and regression tests preserve this distinction in both directions.
+
+## Scan Cluster OpenVASD read projection
+
+At [gvmd `ea278cacf`](https://github.com/greenbone/gvmd/tree/ea278cacf), the
+predefined Scan Cluster OpenVASD scanner uses type `12`. `handle_get_scanners`
+emits `<disabled>1</disabled>` when a required feature is not available; omission
+is not an explicit availability result. With details enabled,
+`send_scanner_info` gives the cluster scanner a display name but leaves version,
+daemon, protocol, description, and parameters empty. The typed response
+preserves the open wire type, optional disabled flag, and nonempty public
+identity metadata, not scanner parameter defaults.
+
+At the same revision, `start_task` translates
+`RUN_TASK_SCAN_CLUSTER_NOT_CONFIGURED` into GMP 503 with the exact status text
+`Scan cluster is not configured correctly.`. A generic 503, and a disabled
+scanner feature, do not establish that the cluster is misconfigured. This is
+source and fixture evidence, not live qualification.
