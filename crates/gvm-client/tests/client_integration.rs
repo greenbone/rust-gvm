@@ -4148,6 +4148,7 @@ async fn typed_target_alive_tests_preserve_replace_and_validate_state() {
         AliveTest::IcmpAndArpPing,
         AliveTest::TcpAckServiceAndArpPing,
         AliveTest::IcmpTcpAckServiceAndArpPing,
+        AliveTest::HostDiscoveryIpv6,
         AliveTest::ConsiderAlive,
     ] {
         client

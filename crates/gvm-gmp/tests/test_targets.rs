@@ -114,6 +114,50 @@ fn modify_target_request_preserves_atomic_and_scalar_updates() {
 }
 
 #[test]
+fn host_discovery_ipv6_target_writes_use_the_exact_gvmd_selector() {
+    // Both command builders must use the GVMD-accepted plural scalar field.
+    let mut create = CreateTargetRequest::new("IPv6", hosts(&["2001:db8::1"], &[]), direct_ports());
+    create.alive_test = Some(AliveTest::HostDiscoveryIpv6);
+    assert_eq!(
+        request_xml(&create),
+        "<create_target><name>IPv6</name><hosts>2001:db8::1</hosts><exclude_hosts></exclude_hosts><alive_tests>Host Discovery IPv6</alive_tests><port_range>T:1-65535</port_range></create_target>"
+    );
+    let mut modify = ModifyTargetRequest::new(id("target-1"));
+    modify.alive_test = Some(AliveTest::HostDiscoveryIpv6);
+    assert_eq!(
+        request_xml(&modify),
+        "<modify_target target_id=\"target-1\"><alive_tests>Host Discovery IPv6</alive_tests></modify_target>"
+    );
+}
+
+#[test]
+fn host_discovery_ipv6_target_readback_uses_the_nested_gvmd_display_name() {
+    // Current GVMD emits the legacy placeholder alongside the real value.
+    // Also cover a flat display value and a legacy combined selector.
+    let raw = gvm_protocol::Response::from(
+        r#"<get_targets_response status="200" status_text="OK">
+            <target id="current"><name>IPv6</name><alive_tests> Ping<alive_test>Host Discovery IPv6</alive_test></alive_tests></target>
+            <target id="flat"><name>Flat</name><alive_tests>Host Discovery IPv6</alive_tests></target>
+            <target id="legacy"><name>Legacy</name><alive_tests>ICMP &amp; ARP Ping<alive_test>ARP Ping</alive_test><alive_test>ICMP Ping</alive_test></alive_tests></target>
+        </get_targets_response>"#,
+    );
+    let response =
+        gvm_gmp::responses::GetTargetsResponse::from_response(&raw).expect("GVMD target response");
+    assert_eq!(
+        response
+            .items
+            .iter()
+            .map(|target| target.alive_tests.as_deref())
+            .collect::<Vec<_>>(),
+        [
+            Some("Host Discovery IPv6"),
+            Some("Host Discovery IPv6"),
+            Some("ICMP & ARP Ping")
+        ]
+    );
+}
+
+#[test]
 fn modify_target_comment_distinguishes_omission_replacement_and_clear() {
     let omitted = ModifyTargetRequest::new(id("target-1"));
     assert_eq!(
